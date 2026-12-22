@@ -11,10 +11,25 @@ function normalizarCosto($valor) {
 }
 
 /* =========================
+   Categorías de producto (clave en BD => texto en pantalla)
+   ========================= */
+function categoriasProducto() {
+    return [
+        'pulperia' => 'Pulpería',
+        'libreria' => 'Librería',
+    ];
+}
+
+function normalizarCategoria($valor, $porDefecto = 'pulperia') {
+    $valor = trim((string)$valor);
+    return array_key_exists($valor, categoriasProducto()) ? $valor : $porDefecto;
+}
+
+/* =========================
    PRODUCTOS (base)
    ========================= */
 
-function guardarProducto($conexion, $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $costo_unidad = null, $barcode = null) {
+function guardarProducto($conexion, $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $costo_unidad = null, $barcode = null, $categoria = 'pulperia', $vence = 1) {
 
     $precio_unidad      = (is_numeric($precio_unidad) ? (float)$precio_unidad : 0.00);
     $precio_paquete     = (is_numeric($precio_paquete) ? (float)$precio_paquete : 0.00);
@@ -23,8 +38,11 @@ function guardarProducto($conexion, $nombre, $descripcion, $precio_unidad, $prec
     // barcode: '' → NULL, nunca cadena vacía en UNIQUE
     $bc = ($barcode !== null && trim((string)$barcode) !== '') ? trim((string)$barcode) : null;
 
-    $sql = "INSERT INTO productos (nombre, descripcion, precio_unidad, precio_paquete, unidades_por_paquete, costo_unidad, barcode)
-            VALUES (?, ?, ?, ?, ?, ?, ?)";
+    $categoria = normalizarCategoria($categoria);
+    $vence     = $vence ? 1 : 0;
+
+    $sql = "INSERT INTO productos (nombre, descripcion, precio_unidad, precio_paquete, unidades_por_paquete, costo_unidad, barcode, categoria, vence)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
     $stmt = $conexion->prepare($sql);
     if (!$stmt) return 0;
 
@@ -33,11 +51,11 @@ function guardarProducto($conexion, $nombre, $descripcion, $precio_unidad, $prec
     // Si no es null, lo mandamos como double.
     if ($costo_unidad === null) {
         $null = null;
-        $stmt->bind_param("ssddiss", $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $null, $bc);
+        $stmt->bind_param("ssddisssi", $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $null, $bc, $categoria, $vence);
     } else {
         // costo como string para evitar problemas raros de NULL/float en bind (estable en MariaDB)
         $cos = (string)$costo_unidad;
-        $stmt->bind_param("ssddiss", $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $cos, $bc);
+        $stmt->bind_param("ssddisssi", $nombre, $descripcion, $precio_unidad, $precio_paquete, $unidades_paquete, $cos, $bc, $categoria, $vence);
     }
 
     $ok = $stmt->execute();
@@ -65,7 +83,7 @@ function obtenerProductoPorId($conexion, $id) {
     return $row;
 }
 
-function actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paquete, $activo, $costo_unidad = null, $barcode = null) {
+function actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paquete, $activo, $costo_unidad, $barcode, $categoria, $vence) {
     $id             = (int)$id;
     $activo         = (int)$activo;
     $precio_unidad  = (is_numeric($precio_unidad) ? (float)$precio_unidad : 0.00);
@@ -74,8 +92,11 @@ function actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paq
     // barcode: '' → NULL, nunca cadena vacía en UNIQUE
     $bc = ($barcode !== null && trim((string)$barcode) !== '') ? trim((string)$barcode) : null;
 
+    $categoria = normalizarCategoria($categoria);
+    $vence     = $vence ? 1 : 0;
+
     $sql = "UPDATE productos
-            SET nombre=?, precio_unidad=?, precio_paquete=?, activo=?, costo_unidad=?, barcode=?
+            SET nombre=?, precio_unidad=?, precio_paquete=?, activo=?, costo_unidad=?, barcode=?, categoria=?, vence=?
             WHERE id=?";
     $stmt = $conexion->prepare($sql);
     if (!$stmt) return false;
@@ -83,10 +104,10 @@ function actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paq
     // ✅ FIX NULL costo
     if ($costo_unidad === null) {
         $null = null;
-        $stmt->bind_param("sddisss", $nombre, $precio_unidad, $precio_paquete, $activo, $null, $bc, $id);
+        $stmt->bind_param("sddisssii", $nombre, $precio_unidad, $precio_paquete, $activo, $null, $bc, $categoria, $vence, $id);
     } else {
         $cos = (string)$costo_unidad;
-        $stmt->bind_param("sddisss", $nombre, $precio_unidad, $precio_paquete, $activo, $cos, $bc, $id);
+        $stmt->bind_param("sddisssii", $nombre, $precio_unidad, $precio_paquete, $activo, $cos, $bc, $categoria, $vence, $id);
     }
 
     $ok = $stmt->execute();
@@ -336,29 +357,69 @@ function eliminarProductoConLotesSeguro(mysqli $conexion, int $producto_id): arr
     }
 }
 
-function obtenerProductosConStock($conexion, $soloActivos = true) {
-    // ✅ FIX: default cambiado a true.
-    // Antes era false, entonces listar.php (que llama sin parámetro) mostraba
-    // también productos con activo=0 — incluyendo el producto 499 que quedó
-    // desactivado por el fallback de eliminar. Ahora el default es true y
-    // listar.php solo ve productos activos, igual que caja.
-    $where = $soloActivos ? "WHERE p.activo=1" : "";
+/* =========================
+   Lista de productos activos, por páginas
+   ========================= */
+function _productosFiltro($busqueda, $categoria) {
+    $where = "WHERE p.activo = 1";
+    $types = "";
+    $params = [];
+
+    if ($busqueda !== '') {
+        $where .= " AND p.nombre LIKE ?";
+        $types .= "s";
+        $params[] = '%' . addcslashes($busqueda, '%_\\') . '%';
+    }
+    if ($categoria !== '') {
+        $where .= " AND p.categoria = ?";
+        $types .= "s";
+        $params[] = $categoria;
+    }
+    return [$where, $types, $params];
+}
+
+function contarProductosLista($conexion, $busqueda = '', $categoria = '') {
+    [$where, $types, $params] = _productosFiltro($busqueda, $categoria);
+    $stmt = $conexion->prepare("SELECT COUNT(*) AS total FROM productos p $where");
+    if ($params) $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $total = (int)$stmt->get_result()->fetch_assoc()['total'];
+    $stmt->close();
+    return $total;
+}
+
+/* Primero se eligen las filas de la página y solo para esas se calcula
+   el stock vendible y cuántos productos activos comparten el nombre. */
+function obtenerProductosLista($conexion, $busqueda, $categoria, $orden, $dir, $limite, $offset) {
+    [$where, $types, $params] = _productosFiltro($busqueda, $categoria);
+    $dir     = ($dir === 'desc') ? 'DESC' : 'ASC';
+    $orderBy = ($orden === 'id') ? "p.id $dir" : "p.nombre $dir, p.id $dir";
 
     $sql = "
-      SELECT
-        p.*,
-        COALESCE(SUM(CASE
-          WHEN l.activo=1
-           AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento = '0000-00-00' OR l.fecha_vencimiento >= CURDATE())
-          THEN l.cantidad_unidades
-          ELSE 0
-      END), 0) AS stock_total
-      FROM productos p
-      LEFT JOIN lotes l ON l.producto_id = p.id
-      $where
-      GROUP BY p.id
-      ORDER BY p.nombre ASC
+      SELECT p.*,
+        (SELECT COALESCE(SUM(l.cantidad_unidades), 0)
+           FROM lotes l
+          WHERE l.producto_id = p.id
+            AND l.activo = 1
+            AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento = '0000-00-00' OR l.fecha_vencimiento >= CURDATE())
+        ) AS stock_total,
+        (SELECT COUNT(*)
+           FROM productos d
+          WHERE d.activo = 1
+            AND d.nombre = p.nombre
+            AND LOWER(d.nombre) COLLATE utf8mb4_bin = LOWER(p.nombre) COLLATE utf8mb4_bin
+        ) AS veces_nombre
+      FROM (SELECT p.* FROM productos p $where ORDER BY $orderBy LIMIT ? OFFSET ?) p
+      ORDER BY $orderBy
     ";
+    $types   .= "ii";
+    $params[] = (int)$limite;
+    $params[] = (int)$offset;
 
-    return $conexion->query($sql);
+    $stmt = $conexion->prepare($sql);
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $rows;
 }

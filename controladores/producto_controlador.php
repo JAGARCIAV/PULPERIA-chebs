@@ -32,6 +32,10 @@ $costo_unidad = ($costo_unidad_raw === '' ? null : (float)$costo_unidad_raw);
 $barcode_raw = trim($_POST['barcode'] ?? '');
 $barcode = $barcode_raw !== '' ? $barcode_raw : null;
 
+// ✅ categoría y si maneja fecha de vencimiento (1 = vence, 0 = no vence)
+$categoria = normalizarCategoria($_POST['categoria'] ?? '');
+$vence = (($_POST['vence'] ?? '1') === '0') ? 0 : 1;
+
 // legacy (ya no lo usaremos para caja)
 $precio_paquete = 0.00;
 $unidades_paquete = 1;
@@ -156,7 +160,9 @@ try {
         $precio_paquete,
         $unidades_paquete,
         $costo_unidad,
-        $barcode
+        $barcode,
+        $categoria,
+        $vence
     );
 
     if ((int)$id_nuevo <= 0) {

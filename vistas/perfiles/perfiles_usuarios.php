@@ -3,6 +3,7 @@ require_once __DIR__ . "/../../config/auth.php";
 require_role(['admin']); // ✅ SOLO ADMIN
 
 require_once __DIR__ . "/../../config/conexion.php";
+require_once __DIR__ . "/../../modelos/turno_modelo.php";
 include __DIR__ . "/../layout/header.php";
 
 function nombreRol($rol){
@@ -37,6 +38,8 @@ while($u = $qU->fetch_assoc()){
     'vendido_mes' => 0,
     'ganancia_hoy' => 0,
     'ganancia_mes' => 0,
+    'retirado_hoy' => 0,
+    'retirado_mes' => 0,
     'turnos_hoy' => [],
   ];
 }
@@ -65,7 +68,7 @@ SELECT
   SUM(CASE WHEN DATE(v.fecha)=? THEN v.total ELSE 0 END) AS vendido_hoy,
   SUM(CASE WHEN DATE(v.fecha) BETWEEN ? AND ? THEN v.total ELSE 0 END) AS vendido_mes
 FROM turnos t
-LEFT JOIN ventas v ON v.turno_id = t.id
+LEFT JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0
 WHERE t.usuario_id IN ($placeholders)
 GROUP BY t.usuario_id
 ";
@@ -135,7 +138,7 @@ SELECT
   ) AS ganancia_mes
 
 FROM turnos t
-JOIN ventas v ON v.turno_id = t.id
+JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0
 JOIN detalle_venta d ON d.venta_id = v.id
 JOIN productos p ON p.id = d.producto_id
 LEFT JOIN producto_presentaciones pp ON pp.id = d.presentacion_id
@@ -157,6 +160,29 @@ while($r = $res->fetch_assoc()){
 $stmt->close();
 
 /* =========================
+   3.1) RETIRADO DE CAJA (HOY / MES) por la persona que retiró
+   ========================= */
+$stmt = $conexion->prepare("
+SELECT usuario_admin_id AS usuario_id,
+       SUM(CASE WHEN DATE(creado_en)=? THEN monto ELSE 0 END) AS retirado_hoy,
+       SUM(monto) AS retirado_mes
+FROM retiros_caja
+WHERE DATE(creado_en) BETWEEN ? AND ? AND anulado=0
+GROUP BY usuario_admin_id
+");
+$stmt->bind_param("sss", $hoy, $mesInicio, $mesFin);
+$stmt->execute();
+$res = $stmt->get_result();
+while($r = $res->fetch_assoc()){
+  $uid = (int)$r['usuario_id'];
+  if(isset($usuarios[$uid])){
+    $usuarios[$uid]['retirado_hoy'] = (float)$r['retirado_hoy'];
+    $usuarios[$uid]['retirado_mes'] = (float)$r['retirado_mes'];
+  }
+}
+$stmt->close();
+
+/* =========================
    4) TURNOS DE HOY (por usuario)
    ========================= */
 $sqlTurnosHoy = "
@@ -173,6 +199,11 @@ $res = $stmt->get_result();
 while($t = $res->fetch_assoc()){
   $uid = (int)$t['usuario_id'];
   if(isset($usuarios[$uid])){
+    // El turno abierto aún no tiene totales guardados: se calculan al momento
+    if ($t['estado'] === 'abierto') {
+      $t['total_ventas']  = totalVentasTurno($conexion, (int)$t['id']);
+      $t['total_retiros'] = totalRetirosTurno($conexion, (int)$t['id']);
+    }
     $usuarios[$uid]['turnos_hoy'][] = $t;
   }
 }
@@ -219,6 +250,10 @@ while($u = $qAll->fetch_assoc()){
     </div>
 
     <div class="flex flex-col sm:flex-row gap-3">
+      <a href="/PULPERIA-CHEBS/vistas/perfiles/retiros.php"
+         class="px-6 py-3 rounded-2xl border border-chebs-line bg-white font-black hover:bg-chebs-soft transition text-center">
+        Retiros de caja
+      </a>
       <a href="/PULPERIA-CHEBS/vistas/perfiles/crear.php"
          class="px-6 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark transition shadow-soft text-center">
         + Crear usuario
@@ -358,6 +393,22 @@ while($u = $qAll->fetch_assoc()){
               <div class="text-[11px] text-gray-500 mt-1">Solo calcula cuando hay costo</div>
             </div>
           </div>
+
+          <!-- RETIROS -->
+          <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-2xl border border-chebs-line p-4 bg-white hover:bg-pink-50/60 transition">
+              <div class="text-xs text-gray-500 font-black">Retiró de caja hoy</div>
+              <div class="text-2xl font-black text-red-600 tabular-nums">Bs <?= money($e['retirado_hoy']) ?></div>
+            </div>
+            <div class="rounded-2xl border border-chebs-line p-4 bg-white hover:bg-pink-50/60 transition">
+              <div class="text-xs text-gray-500 font-black">Retiró de caja mes</div>
+              <div class="text-2xl font-black text-red-600 tabular-nums">Bs <?= money($e['retirado_mes']) ?></div>
+            </div>
+          </div>
+          <a href="/PULPERIA-CHEBS/vistas/perfiles/retiros.php?usuario=<?= (int)$e['id'] ?>"
+             class="block text-center px-4 py-2 rounded-xl border border-chebs-line bg-white font-black hover:bg-chebs-soft transition">
+            Ver sus retiros
+          </a>
 
           <!-- TURNOS HOY -->
           <div class="rounded-2xl border border-chebs-line overflow-hidden">

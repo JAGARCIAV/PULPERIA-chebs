@@ -5,19 +5,30 @@ require_once __DIR__ . "/turno_modelo.php";
    ✅ VENTA MODELO (LIMPIO)
    ========================================================= */
 
-function crearVenta($conexion) {
+// Llamar dentro de una transacción.
+// $clave: identifica el intento de cobro; la BD no admite dos ventas con la misma.
+function crearVenta($conexion, $clave = null) {
 
     $turno = obtenerTurnoAbiertoHoy($conexion);
     if (!$turno) return 0;
 
     $turno_id = (int)$turno["id"];
 
-    $sql = "INSERT INTO ventas (fecha, total, turno_id)
-            VALUES (NOW(), 0, ?)";
+    // El turno queda apartado hasta terminar la venta: si se está cerrando, se espera
+    // y ya no se vende en él; si se está vendiendo, el cierre espera y la cuenta.
+    $chk = $conexion->prepare("SELECT id FROM turnos WHERE id = ? AND estado = 'abierto' LOCK IN SHARE MODE");
+    $chk->bind_param("i", $turno_id);
+    $chk->execute();
+    $sigueAbierto = $chk->get_result()->fetch_assoc();
+    $chk->close();
+    if (!$sigueAbierto) return 0;
+
+    $sql = "INSERT INTO ventas (fecha, total, turno_id, clave)
+            VALUES (NOW(), 0, ?, ?)";
     $stmt = $conexion->prepare($sql);
     if (!$stmt) return 0;
 
-    $stmt->bind_param("i", $turno_id);
+    $stmt->bind_param("is", $turno_id, $clave);
 
     if (!$stmt->execute()) {
         $stmt->close();
@@ -27,6 +38,23 @@ function crearVenta($conexion) {
     $id = (int)$conexion->insert_id;
     $stmt->close();
     return $id;
+}
+
+/* Venta ya guardada con esa clave, con sus líneas; null si no existe */
+function obtenerVentaPorClave($conexion, $clave) {
+    $stmt = $conexion->prepare("SELECT id, total, anulada FROM ventas WHERE clave = ? LIMIT 1");
+    $stmt->bind_param("s", $clave);
+    $stmt->execute();
+    $venta = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$venta) return null;
+
+    $stmt = $conexion->prepare("SELECT producto_id, tipo_venta, presentacion_id, cantidad FROM detalle_venta WHERE venta_id = ?");
+    $stmt->bind_param("i", $venta["id"]);
+    $stmt->execute();
+    $venta["lineas"] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $venta;
 }
 
 function agregarDetalleVenta($conexion, $venta_id, $producto_id, $tipo_venta, $cantidad, $precio_unitario, $subtotal, $presentacion_id = null, $unidades_reales = null) {
@@ -211,10 +239,13 @@ function obtenerVentasFiltradas($conexion, $fecha = null, $turno = null, $tipo =
                      WHEN TIME(t.abierto_en) < '12:00:00' THEN 'mañana'
                      ELSE 'tarde'
                    END AS turno
-            FROM ventas v
-            JOIN turnos t ON t.id = v.turno_id
-            JOIN usuarios u ON u.id = t.usuario_id
-            LEFT JOIN usuarios au ON au.id = v.anulado_por"
+            -- Empieza por la última venta y se detiene al juntar los 50 de la página.
+            -- Sin STRAIGHT_JOIN y FORCE INDEX, MariaDB lee y ordena todas las ventas,
+            -- porque la tabla usuarios es muy chica y prefiere no usar su índice.
+            FROM ventas v FORCE INDEX (PRIMARY)
+            STRAIGHT_JOIN turnos t FORCE INDEX (PRIMARY) ON t.id = v.turno_id
+            STRAIGHT_JOIN usuarios u FORCE INDEX (PRIMARY) ON u.id = t.usuario_id
+            LEFT JOIN usuarios au FORCE INDEX (PRIMARY) ON au.id = v.anulado_por"
            . $where
            . " ORDER BY v.id DESC LIMIT ? OFFSET ?";
 

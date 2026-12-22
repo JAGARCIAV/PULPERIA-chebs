@@ -4,6 +4,7 @@ require_role(['admin']);
 
 require_once __DIR__ . "/../config/conexion.php";
 require_once __DIR__ . "/../modelos/lote_modelo.php";
+require_once __DIR__ . "/../modelos/producto_modelo.php";
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: ../vistas/lotes/listar.php");
@@ -18,9 +19,21 @@ if (!validate_csrf_token($_POST['csrf_token'] ?? '')) {
 
 $producto_id       = (int)($_POST['producto_id'] ?? 0);
 $fecha_vencimiento = trim((string)($_POST['fecha_vencimiento'] ?? ''));
-$cantidad          = (int)($_POST['cantidad'] ?? 0);
+$cantidad          = leerCantidadLote($_POST['cantidad'] ?? '');
 
-if ($producto_id <= 0 || $cantidad <= 0 || $fecha_vencimiento === '') {
+$producto = ($producto_id > 0) ? obtenerProductoPorId($conexion, $producto_id) : null;
+
+// ✅ La regla la decide el producto, no el formulario
+if ($producto && (int)$producto['vence'] === 0) {
+    $fecha_vencimiento = null;
+}
+
+if ($producto && ($cantidad === null || $cantidad <= 0)) {
+    header("Location: ../vistas/lotes/registrar_lote.php?producto_id=" . $producto_id . "&err=cantidad");
+    exit;
+}
+
+if (!$producto || $fecha_vencimiento === '') {
     header("Location: ../vistas/lotes/listar.php?err=datos");
     exit;
 }

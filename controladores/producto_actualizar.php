@@ -8,6 +8,7 @@ require_role(['admin']);
 
 require_once __DIR__ . "/../config/conexion.php";
 require_once __DIR__ . "/../modelos/producto_modelo.php";
+require_once __DIR__ . "/../modelos/lote_modelo.php";
 
 // Solo POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -49,6 +50,18 @@ if ($id <= 0 || $nombre === '' || $precio_unidad <= 0) {
     header('Location: ../vistas/productos/editar.php?id=' . $id . '&error=datos_invalidos');
     exit;
 }
+
+$producto_actual = obtenerProductoPorId($conexion, $id);
+if (!$producto_actual) {
+    header('Location: ../vistas/productos/editar.php?id=' . $id . '&error=datos_invalidos');
+    exit;
+}
+
+// ✅ categoría y vencimiento (si no llegan, se conserva lo que ya tenía)
+$categoria = normalizarCategoria($_POST['categoria'] ?? '', $producto_actual['categoria']);
+$vence = isset($_POST['vence'])
+    ? ($_POST['vence'] === '0' ? 0 : 1)
+    : (int)$producto_actual['vence'];
 
 // ✅ barcode: validar longitud
 if ($barcode !== null && mb_strlen($barcode) > 50) {
@@ -157,9 +170,14 @@ $conexion->begin_transaction();
 
 try {
     // 1) Actualizar producto base (incluye costo_unidad y barcode)
-    $ok = actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paquete, $activo, $costo_unidad, $barcode);
+    $ok = actualizarProducto($conexion, $id, $nombre, $precio_unidad, $precio_paquete, $activo, $costo_unidad, $barcode, $categoria, $vence);
     if (!$ok) {
         throw new Exception('No se pudo actualizar producto');
+    }
+
+    // 1.b) Pasó de "sí vence" a "no vence": sus lotes con stock quedan sin fecha
+    if ((int)$producto_actual['vence'] === 1 && $vence === 0) {
+        quitarFechaLotesConStock($conexion, $id);
     }
 
     // 2) Reemplazar presentaciones: borrar y volver a insertar

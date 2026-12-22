@@ -9,6 +9,20 @@
    - ✅ FIX ID: guardarLote asegura insert_id > 0
    ========================= */
 
+/* Máximo de unidades por lote: un código de barras leído en la casilla
+   de cantidad (8 dígitos o más) nunca debe entrar como stock. */
+if (!defined('LOTE_CANTIDAD_MAX'))   define('LOTE_CANTIDAD_MAX', 20000);
+/* Desde aquí la pantalla pide confirmar la cantidad. */
+if (!defined('LOTE_CANTIDAD_AVISO')) define('LOTE_CANTIDAD_AVISO', 1000);
+
+/* Cantidad escrita en un formulario: entero de 0 al máximo, o null si no es válida */
+function leerCantidadLote($valor) {
+    $valor = trim((string)$valor);
+    if (!preg_match('/^\d{1,9}$/', $valor)) return null;
+    $n = (int)$valor;
+    return ($n <= LOTE_CANTIDAD_MAX) ? $n : null;
+}
+
 /* =========================
    ✅ AUTO: desactivar lotes sin stock
    ========================= */
@@ -22,15 +36,16 @@ function autoDesactivarLotesSinStock($conexion) {
 
 /* =========================
    ✅ Guardar lote (activo=1 por defecto)
+   - $fecha_vencimiento = null => el producto no vence
    ========================= */
 function guardarLote($conexion, $producto_id, $fecha_vencimiento, $cantidad) {
     $producto_id = (int)$producto_id;
     $cantidad    = (int)$cantidad;
-    $fecha_vencimiento = trim((string)$fecha_vencimiento);
+    if ($fecha_vencimiento !== null) $fecha_vencimiento = trim((string)$fecha_vencimiento);
 
     if ($producto_id <= 0) return false;
     if ($fecha_vencimiento === '') return false;
-    if ($cantidad <= 0) return false;
+    if ($cantidad <= 0 || $cantidad > LOTE_CANTIDAD_MAX) return false;
 
     $sql = "INSERT INTO lotes (producto_id, fecha_vencimiento, cantidad_unidades, activo, fecha_ingreso)
             VALUES (?, ?, ?, 1, NOW())";
@@ -58,22 +73,58 @@ function obtenerProductosSelect($conexion) {
 }
 
 /* =========================
-   ✅ Listar lotes
+   ✅ Listar lotes, por páginas
    ========================= */
-function obtenerLotes($conexion) {
-    $sql = "
+function _lotesFiltro($busqueda, $activo) {
+    $where  = "WHERE l.activo = ?";
+    $types  = "i";
+    $params = [$activo ? 1 : 0];
+
+    if ($busqueda !== '') {
+        $where .= " AND p.nombre LIKE ?";
+        $types .= "s";
+        $params[] = '%' . addcslashes($busqueda, '%_\\') . '%';
+    }
+    return [$where, $types, $params];
+}
+
+function contarLotesLista($conexion, $busqueda = '', $activo = 1) {
+    [$where, $types, $params] = _lotesFiltro($busqueda, $activo);
+    $stmt = $conexion->prepare("SELECT COUNT(*) AS total FROM lotes l JOIN productos p ON p.id = l.producto_id $where");
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $total = (int)$stmt->get_result()->fetch_assoc()['total'];
+    $stmt->close();
+    return $total;
+}
+
+function obtenerLotesLista($conexion, $busqueda, $activo, $orden, $dir, $limite, $offset) {
+    [$where, $types, $params] = _lotesFiltro($busqueda, $activo);
+    $dir = ($dir === 'desc') ? 'DESC' : 'ASC';
+
+    // Sin fecha = no vence: se ordena como la fecha más lejana
+    $venc    = "COALESCE(NULLIF(l.fecha_vencimiento, '0000-00-00'), '9999-12-31')";
+    $orderBy = ($orden === 'venc')
+        ? "$venc $dir, p.nombre ASC, l.id ASC"
+        : "p.nombre $dir, $venc ASC, l.id ASC";
+
+    $types   .= "ii";
+    $params[] = (int)$limite;
+    $params[] = (int)$offset;
+
+    $stmt = $conexion->prepare("
         SELECT l.*, p.nombre
         FROM lotes l
         JOIN productos p ON p.id = l.producto_id
-        ORDER BY
-          (l.fecha_vencimiento IS NOT NULL
-           AND l.fecha_vencimiento <> '0000-00-00'
-           AND l.fecha_vencimiento < CURDATE()) DESC,
-          l.cantidad_unidades ASC,
-          l.fecha_vencimiento ASC,
-          l.id ASC
-    ";
-    return $conexion->query($sql);
+        $where
+        ORDER BY $orderBy
+        LIMIT ? OFFSET ?
+    ");
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $rows;
 }
 
 /* =========================
@@ -124,6 +175,21 @@ function obtenerLotesVencidosActivos($conexion) {
     return $out;
 }
 
+/** Lotes con stock que vencen desde hoy hasta dentro de $dias días (para el panel de Inicio). */
+function obtenerLotesPorVencer($conexion, $dias = 30) {
+    $dias = (int)$dias;
+    $res = $conexion->query("
+        SELECT l.id AS lote_id, p.nombre AS producto_nombre, l.fecha_vencimiento, l.cantidad_unidades,
+               DATEDIFF(l.fecha_vencimiento, CURDATE()) AS dias
+        FROM lotes l
+        INNER JOIN productos p ON p.id = l.producto_id
+        WHERE l.activo = 1
+          AND l.cantidad_unidades > 0
+          AND l.fecha_vencimiento BETWEEN CURDATE() AND CURDATE() + INTERVAL $dias DAY
+        ORDER BY l.fecha_vencimiento, p.nombre");
+    return $res ? $res->fetch_all(MYSQLI_ASSOC) : [];
+}
+
 /* =========================
    ✅ Descontar FIFO (CON FIX DE CONCURRENCIA)
    - Solo lotes activos + NO vencidos
@@ -147,7 +213,8 @@ function descontarStockFIFO($conexion, $producto_id, $unidades_a_descontar, $ven
               AND activo = 1
               AND cantidad_unidades > 0
               AND (fecha_vencimiento IS NULL OR fecha_vencimiento = '0000-00-00' OR fecha_vencimiento >= CURDATE())
-            ORDER BY fecha_vencimiento ASC, fecha_ingreso ASC
+            ORDER BY (fecha_vencimiento IS NULL OR fecha_vencimiento = '0000-00-00') ASC,
+                     fecha_vencimiento ASC, fecha_ingreso ASC, id ASC
             FOR UPDATE";
     $stmt = $conexion->prepare($sql);
     $stmt->bind_param("i", $producto_id);
@@ -219,7 +286,7 @@ function desactivarLote($conexion, $lote_id) {
     $lote_id = (int)$lote_id;
     if ($lote_id <= 0) return false;
 
-    $lote = obtenerLotePorId($conexion, $lote_id);
+    $lote = obtenerLotePorId($conexion, $lote_id, true);
     if ($lote && (int)$lote['cantidad_unidades'] > 0) {
         $cant_lote  = (int)$lote['cantidad_unidades'];
         $prod_id    = (int)$lote['producto_id'];
@@ -270,9 +337,10 @@ function activarLote($conexion, $lote_id) {
 /* =========================
    Obtener / actualizar lote
    ========================= */
-function obtenerLotePorId($conexion, $id) {
+// $bloquear = true (dentro de una transacción): nadie más cambia el lote hasta terminar
+function obtenerLotePorId($conexion, $id, $bloquear = false) {
     $id = (int)$id;
-    $sql = "SELECT * FROM lotes WHERE id = ? LIMIT 1";
+    $sql = "SELECT * FROM lotes WHERE id = ? LIMIT 1" . ($bloquear ? " FOR UPDATE" : "");
     $stmt = $conexion->prepare($sql);
     $stmt->bind_param("i", $id);
     $stmt->execute();
@@ -290,12 +358,49 @@ function actualizarFechaLote($conexion, $id, $fecha_vencimiento) {
     $stmt->close();
 }
 
+/* =========================
+   ✅ Producto que NO vence: quitar la fecha a sus lotes con stock
+   - Se deja la fecha anterior en el historial, por si hay que recuperarla
+   - Llamar dentro de una transacción
+   ========================= */
+function quitarFechaLotesConStock($conexion, $producto_id) {
+    $producto_id = (int)$producto_id;
+
+    $stmt = $conexion->prepare("
+        SELECT id, fecha_vencimiento
+        FROM lotes
+        WHERE producto_id = ?
+          AND activo = 1
+          AND cantidad_unidades > 0
+          AND fecha_vencimiento IS NOT NULL
+        FOR UPDATE
+    ");
+    $stmt->bind_param("i", $producto_id);
+    $stmt->execute();
+    $lotes = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    foreach ($lotes as $l) {
+        actualizarFechaLote($conexion, (int)$l['id'], null);
+        registrarMovimiento(
+            $conexion,
+            $producto_id,
+            (int)$l['id'],
+            'ajuste',
+            0,
+            'Producto sin vencimiento (fecha anterior: ' . $l['fecha_vencimiento'] . ')'
+        );
+    }
+
+    return count($lotes);
+}
+
 function actualizarCantidadLote($conexion, $id, $nueva_cantidad) {
     $id             = (int)$id;
     $nueva_cantidad = (int)$nueva_cantidad;
 
     // ✅ Leer estado actual para calcular diferencia
-    $lote_actual = obtenerLotePorId($conexion, $id);
+    $lote_actual = obtenerLotePorId($conexion, $id, true);
     $cant_anterior = $lote_actual ? (int)$lote_actual['cantidad_unidades'] : 0;
     $prod_id       = $lote_actual ? (int)$lote_actual['producto_id']       : 0;
 
@@ -408,12 +513,27 @@ function devolverStockProductoDesdeVenta($conexion, $venta_id, $producto_id, $un
 
         $a_devolver = min($salio, $unidades_restantes);
 
-        // ✅ PROTECCIÓN: Solo reactivamos (activo=1) si el lote NO ha vencido
-        // Lotes sin fecha (NULL o '0000-00-00') se consideran válidos (sin vencimiento)
+        // Si después de la venta el lote se pasó a otro producto, lo devuelto
+        // no puede entrar ahí: vuelve en un lote propio con la misma fecha.
+        $lote_origen = obtenerLotePorId($conexion, $lote_id, true);
+        if ($lote_origen && (int)$lote_origen['producto_id'] !== $producto_id) {
+            $nuevo = $conexion->prepare("
+                INSERT INTO lotes (producto_id, fecha_vencimiento, cantidad_unidades, activo, fecha_ingreso)
+                VALUES (?, ?, 0, 0, ?)
+            ");
+            $nuevo->bind_param("iss", $producto_id, $lote_origen['fecha_vencimiento'], $lote_origen['fecha_ingreso']);
+            $nuevo->execute();
+            $lote_id = (int)$conexion->insert_id;
+            $nuevo->close();
+            if ($lote_id <= 0) return false;
+        }
+
+        // El lote queda activo aunque ya haya vencido: así sale en Notificaciones
+        // y el admin decide. No se vende, porque la venta excluye los vencidos por fecha.
         $up = $conexion->prepare("
             UPDATE lotes
             SET cantidad_unidades = cantidad_unidades + ?,
-                activo = IF(fecha_vencimiento IS NULL OR fecha_vencimiento = '0000-00-00' OR fecha_vencimiento >= CURDATE(), 1, 0)
+                activo = 1
             WHERE id = ?
         ");
         $up->bind_param("ii", $a_devolver, $lote_id);
@@ -473,7 +593,7 @@ function corregirProductoDeLote($conexion, $lote_id, $nuevo_producto_id) {
 
     if ($lote_id <= 0 || $nuevo_producto_id <= 0) return false;
 
-    $lote = obtenerLotePorId($conexion, $lote_id);
+    $lote = obtenerLotePorId($conexion, $lote_id, true);
     if (!$lote) return false;
 
     $producto_actual = (int)($lote['producto_id'] ?? 0);
@@ -491,7 +611,15 @@ function corregirProductoDeLote($conexion, $lote_id, $nuevo_producto_id) {
 
     if (!$ok) return false;
 
-    // ✅ Movimiento con cantidad real (antes era 0)
+    // Sale del producto anterior y entra al nuevo: así cuadra el historial de los dos
+    registrarMovimiento(
+        $conexion,
+        $producto_actual,
+        $lote_id,
+        'ajuste',
+        -$cant,
+        "Corrección: lote movido de producto $producto_actual a $nuevo_producto_id"
+    );
     registrarMovimiento(
         $conexion,
         $nuevo_producto_id,

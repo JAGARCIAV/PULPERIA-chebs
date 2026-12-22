@@ -34,6 +34,46 @@ if (count($carrito) > 100) {
   exit;
 }
 
+// Clave del intento de cobro: si se corta la conexión y vuelven a confirmar,
+// llega la misma y la venta no se registra dos veces.
+$clave = (string)($data["clave"] ?? "");
+if (!preg_match('/^[a-f0-9]{32}$/', $clave)) {
+  echo json_encode(["ok" => false, "msg" => "Esta página quedó desactualizada. Recárgala (F5) y vuelve a cargar la venta."]);
+  exit;
+}
+
+/** Responde y termina si ese cobro ya estaba guardado. */
+function responderSiYaSeGuardo($conexion, $clave, $carrito) {
+  $v = obtenerVentaPorClave($conexion, $clave);
+  if (!$v) return;
+
+  $firma = function ($lineas, $campoTipo) {
+    $f = [];
+    foreach ($lineas as $l) {
+      $paq = (($l[$campoTipo] ?? "unidad") === "paquete");
+      $k = (int)($l["producto_id"] ?? 0) . ":" . ($paq ? (int)($l["presentacion_id"] ?? 0) : "u");
+      $f[$k] = ($f[$k] ?? 0) + (int)($l["cantidad"] ?? 0);
+    }
+    ksort($f);
+    return $f;
+  };
+
+  if ((int)$v["anulada"] === 0 && $firma($carrito, "tipo") === $firma($v["lineas"], "tipo_venta")) {
+    echo json_encode(["ok" => true, "venta_id" => (int)$v["id"], "repetida" => true]);
+  } else {
+    echo json_encode([
+      "ok" => false,
+      "ya_guardada" => true,
+      "msg" => "La venta anterior sí se guardó (N.º " . (int)$v["id"] . ", Bs " . number_format((float)$v["total"], 2, ".", "") . ")"
+             . ((int)$v["anulada"] === 1 ? " y después fue anulada" : "")
+             . ". Lo que cambiaste después en el carrito NO se registró: cóbralo en una venta nueva."
+    ]);
+  }
+  exit;
+}
+
+responderSiYaSeGuardo($conexion, $clave, $carrito);
+
 // 1. Ordenar carrito por ID de producto (Mitigación de Deadlocks)
 usort($carrito, function($a, $b) {
     return (int)($a["producto_id"] ?? 0) - (int)($b["producto_id"] ?? 0);
@@ -45,7 +85,7 @@ autoDesactivarLotesSinStock($conexion);
 $conexion->begin_transaction();
 
 try {
-  $venta_id = crearVenta($conexion);
+  $venta_id = crearVenta($conexion, $clave);
   if (!$venta_id) {
     throw new Exception("No hay turno abierto. Abra turno antes de vender.");
   }
@@ -70,6 +110,9 @@ try {
 
     $p = obtenerProductoPorId($conexion, $producto_id);
     if (!$p) throw new Exception("Producto no existe");
+    if ((int)$p["activo"] !== 1) {
+      throw new Exception("{$p['nombre']} ya no está a la venta. Quítalo del carrito.");
+    }
 
     $precio = 0.0;
     $unidades_reales = 0;
@@ -169,6 +212,11 @@ try {
 
 } catch (Throwable $e) {
   $conexion->rollback();
+
+  // La misma venta llegó dos veces a la vez: la otra ya se guardó
+  if ($e instanceof mysqli_sql_exception && $e->getCode() === 1062) {
+    responderSiYaSeGuardo($conexion, $clave, $carrito);
+  }
   echo json_encode(["ok" => false, "msg" => $e->getMessage()]);
   exit;
 }

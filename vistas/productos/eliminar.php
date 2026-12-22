@@ -3,6 +3,7 @@ require_once __DIR__ . "/../../config/auth.php";
 require_role(['admin']);
 
 require_once __DIR__ . "/../../config/conexion.php";
+require_once __DIR__ . "/../../modelos/lote_modelo.php";
 
 include "../layout/header.php";
 
@@ -24,6 +25,8 @@ if (!$p) {
   header("Location: /PULPERIA-CHEBS/vistas/productos/listar.php?err=noexiste");
   exit;
 }
+
+$stock = obtenerStockDisponible($conexion, $id);
 
 // ✅ base URL como usas en listar.php
 $base = '/PULPERIA-CHEBS/';
@@ -69,6 +72,12 @@ if ($img_db !== '') {
           <div class="text-xl font-black text-chebs-black">
             #<?= (int)$p['id'] ?> — <?= htmlspecialchars($p['nombre']) ?>
           </div>
+
+          <?php if ($stock > 0) { ?>
+          <div class="mt-4 rounded-2xl bg-red-100 border border-red-300 p-4 text-red-800 font-bold">
+            Todavía quedan <?= number_format($stock, 0, ',', '.') ?> unidades en stock. Si lo eliminas, dejarán de verse y no se podrán vender.
+          </div>
+          <?php } ?>
 
           <div class="mt-4 rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
             <b>Advertencia:</b> esto intentará eliminar también los <b>lotes</b> del producto.

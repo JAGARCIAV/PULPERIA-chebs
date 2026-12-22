@@ -12,9 +12,11 @@ $lote = obtenerLotePorId($conexion, $id);
 
 // ✅ traer nombre del producto (si existe lote)
 $productoNombre = '';
+$productoVence = true;
 if ($lote && !empty($lote['producto_id'])) {
   $prod = obtenerProductoPorId($conexion, (int)$lote['producto_id']);
   if ($prod && !empty($prod['nombre'])) $productoNombre = $prod['nombre'];
+  if ($prod) $productoVence = ((int)$prod['vence'] === 1);
 }
 ?>
 
@@ -66,6 +68,25 @@ if ($lote && !empty($lote['producto_id'])) {
 
       <input type="hidden" name="lote_id" value="<?= (int)$lote['id'] ?>">
       <input type="hidden" name="csrf_token" value="<?= get_csrf_token() ?>">
+      <input type="hidden" name="cantidad_original" value="<?= (int)$lote['cantidad_unidades'] ?>">
+
+      <?php
+        $avisos = [
+          'cambio'   => 'No se guardó: el stock cambió mientras editabas. Había ' . (int)($_GET['antes'] ?? 0)
+                      . ' unidades y ahora hay ' . (int)$lote['cantidad_unidades']
+                      . '. Tú habías escrito ' . (int)($_GET['querias'] ?? 0) . '. Revisa la cantidad y guarda otra vez.',
+          'cantidad' => 'No se guardó: la cantidad debe ser de 0 a ' . number_format(LOTE_CANTIDAD_MAX, 0, ',', '.') . ' unidades.',
+          'motivo'   => 'No se guardó: elige el motivo del cambio de cantidad.',
+          'fecha'    => 'No se guardó: falta la fecha de vencimiento.',
+          'sql'      => 'No se pudo guardar. Intenta de nuevo.',
+        ];
+        $aviso = $avisos[(string)($_GET['err'] ?? '')] ?? '';
+      ?>
+      <?php if ($aviso !== '') { ?>
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-red-700 font-semibold"><?= htmlspecialchars($aviso) ?></div>
+      <?php } elseif (isset($_GET['ok'])) { ?>
+        <div class="rounded-2xl border border-chebs-line bg-chebs-soft/60 px-5 py-4 font-semibold text-chebs-black">Cambios guardados.</div>
+      <?php } ?>
 
       <!-- Info -->
       <div class="grid sm:grid-cols-2 gap-4">
@@ -88,12 +109,18 @@ if ($lote && !empty($lote['producto_id'])) {
       <!-- Fecha vencimiento -->
       <div>
         <label class="block text-sm font-bold mb-2 text-chebs-black">Fecha vencimiento</label>
+        <?php if ($productoVence) { ?>
         <input type="date"
                name="fecha_vencimiento"
+               required
                value="<?= htmlspecialchars($lote['fecha_vencimiento'] ?? '') ?>"
                class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-300
                       outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
-        <p class="text-xs text-gray-500 mt-1">Opcional si tu producto no vence.</p>
+        <?php } else { ?>
+        <div class="w-full px-4 py-3 rounded-2xl border border-chebs-line bg-gray-50 font-semibold text-gray-600">
+          Este producto no vence
+        </div>
+        <?php } ?>
       </div>
 
       <!-- Cantidad actual + nueva -->
@@ -111,6 +138,9 @@ if ($lote && !empty($lote['producto_id'])) {
                  name="cantidad_unidades"
                  value="<?= (int)$lote['cantidad_unidades'] ?>"
                  min="0"
+                 max="<?= LOTE_CANTIDAD_MAX ?>"
+                 step="1"
+                 required
                  class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-400
                         outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500 font-black text-chebs-black">
           <p class="text-xs text-gray-500 mt-1">Si cambias la cantidad, elige un motivo.</p>

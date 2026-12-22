@@ -2,6 +2,8 @@
 require_once __DIR__ . "/../../config/auth.php";
 require_role(['admin']);
 
+require_once "../../modelos/producto_modelo.php";
+
 include "../layout/header.php";
 ?>
 
@@ -177,6 +179,33 @@ document.addEventListener('keydown', (e)=>{
               placeholder="Escanea o escribe el codigo">
             <div class="text-xs text-gray-500 mt-1">
               Puedes escanearlo con el lector apuntando aqui. Se asigna una sola vez.
+            </div>
+          </div>
+
+          <!-- Categoría y vencimiento -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="categoria" class="block text-sm font-bold mb-2 text-chebs-black">Categoría</label>
+              <select id="categoria" name="categoria"
+                      class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-300
+                             outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
+                <?php foreach (categoriasProducto() as $clave => $texto): ?>
+                  <option value="<?= htmlspecialchars($clave) ?>"><?= htmlspecialchars($texto) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+
+            <div>
+              <label for="vence" class="block text-sm font-bold mb-2 text-chebs-black">Fecha de vencimiento</label>
+              <select id="vence" name="vence"
+                      class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-300
+                             outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
+                <option value="1">Sí vence</option>
+                <option value="0">No vence</option>
+              </select>
+              <div class="text-xs text-gray-500 mt-1">
+                Si no vence, no se pedirá fecha al registrar sus lotes.
+              </div>
             </div>
           </div>
 
@@ -401,6 +430,13 @@ document.addEventListener('keydown', (e)=>{
   </div>
 
 </div>
+
+<script>
+/* Librería normalmente no vence: se propone solo, pero se puede cambiar */
+document.getElementById('categoria').addEventListener('change', (e) => {
+  document.getElementById('vence').value = (e.target.value === 'libreria') ? '0' : '1';
+});
+</script>
 
 <script>
 (function(){

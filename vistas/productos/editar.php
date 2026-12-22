@@ -184,7 +184,7 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
             method="POST"
             enctype="multipart/form-data"
             class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            onsubmit="return validarPrecioCosto();">
+            onsubmit="return validarPrecioCosto() && confirmarSinVencimiento();">
 
         <input type="hidden" name="id" value="<?= (int)$producto['id'] ?>">
         <input type="hidden" name="csrf_token" value="<?= get_csrf_token() ?>">
@@ -225,6 +225,33 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
                 Sin codigo asignado. Puedes escanearlo con el lector apuntando aqui.
               </div>
             <?php endif; ?>
+          </div>
+
+          <!-- Categoría y vencimiento -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="categoria" class="block text-sm font-bold mb-2 text-chebs-black">Categoría</label>
+              <select id="categoria" name="categoria"
+                      class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-300
+                             outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
+                <?php foreach (categoriasProducto() as $clave => $texto): ?>
+                  <option value="<?= htmlspecialchars($clave) ?>" <?= $producto['categoria'] === $clave ? 'selected' : '' ?>><?= htmlspecialchars($texto) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+
+            <div>
+              <label for="vence" class="block text-sm font-bold mb-2 text-chebs-black">Fecha de vencimiento</label>
+              <select id="vence" name="vence"
+                      class="w-full px-4 py-3 rounded-2xl bg-pink-50 border-2 border-pink-300
+                             outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
+                <option value="1" <?= (int)$producto['vence'] === 1 ? 'selected' : '' ?>>Sí vence</option>
+                <option value="0" <?= (int)$producto['vence'] === 0 ? 'selected' : '' ?>>No vence</option>
+              </select>
+              <div class="text-xs text-gray-500 mt-1">
+                Si no vence, no se pedirá fecha al registrar sus lotes.
+              </div>
+            </div>
           </div>
 
           <!-- ✅ PRECIOS -->
@@ -581,6 +608,19 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
 
   btnQ.addEventListener('click', limpiar);
 })();
+</script>
+
+<script>
+/* Al pasar de "Sí vence" a "No vence" se quita la fecha de los lotes con stock: avisar antes */
+function confirmarSinVencimiento(){
+  const antes = <?= (int)$producto['vence'] ?>;
+  if (antes !== 1 || document.getElementById('vence').value !== '0') return true;
+  return confirm(
+    'Vas a marcar este producto como "No vence".\n\n' +
+    'Se quitará la fecha de vencimiento de sus lotes con stock, incluidos los que ya estén vencidos, ' +
+    'y volverán a poder venderse.\n\n¿Continuar?'
+  );
+}
 </script>
 
 <script>

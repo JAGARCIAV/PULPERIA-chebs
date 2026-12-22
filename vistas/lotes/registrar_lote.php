@@ -25,7 +25,7 @@ if (isset($_GET['producto_id'])) {
     <!-- Header -->
     <div class="px-8 py-6 border-b border-chebs-line">
       <h1 class="text-2xl font-black text-chebs-black">Ingreso de mercaderia</h1>
-      <p class="text-sm text-gray-600 mt-1">Registra un lote nuevo (fecha de vencimiento y cantidad).</p>
+      <p class="text-sm text-gray-600 mt-1">Registra un lote nuevo (cantidad y, si el producto vence, su fecha).</p>
     </div>
 
     <form id="form_lote" action="../../controladores/lote_controlador.php" method="POST"
@@ -86,8 +86,14 @@ if (isset($_GET['producto_id'])) {
 
       </div>
 
+      <!-- Aviso: producto sin vencimiento -->
+      <div id="aviso_no_vence"
+           class="hidden px-4 py-3 rounded-2xl border border-chebs-line bg-chebs-soft/60 text-sm font-semibold text-gray-700">
+        Este producto no vence: no hace falta fecha.
+      </div>
+
       <!-- Fecha vencimiento -->
-      <div>
+      <div id="bloque_fecha">
         <label class="block text-sm font-bold mb-2 text-chebs-black">Fecha de vencimiento</label>
         <input type="date" name="fecha_vencimiento" id="fecha_vencimiento" required
                class="w-full px-4 py-3 rounded-2xl border border-chebs-line
@@ -98,11 +104,11 @@ if (isset($_GET['producto_id'])) {
       <!-- Cantidad -->
       <div>
         <label class="block text-sm font-bold mb-2 text-chebs-black">Cantidad (unidades)</label>
-        <input type="number" name="cantidad" id="cantidad" required min="1"
+        <input type="number" name="cantidad" id="cantidad" required min="1" max="<?= LOTE_CANTIDAD_MAX ?>" step="1"
                class="w-full px-4 py-3 rounded-2xl border border-chebs-line
                       focus:outline-none focus:ring-2 focus:ring-chebs-green/40"
                placeholder="Ej: 24">
-        <div id="cantidad_error" class="hidden mt-2 text-sm font-semibold text-red-600"></div>
+        <div id="cantidad_error" class="<?= ($_GET['err'] ?? '') === 'cantidad' ? '' : 'hidden ' ?>mt-2 text-sm font-semibold text-red-600">No se registró el lote: la cantidad debe ser de 1 a <?= number_format(LOTE_CANTIDAD_MAX, 0, ',', '.') ?> unidades.</div>
       </div>
 
       <!-- Botones -->
@@ -152,6 +158,9 @@ if (isset($_GET['producto_id'])) {
     var bannerTxt = document.getElementById('banner_bc_texto');
     var btnSi     = document.getElementById('btn_asignar_si');
     var btnNo     = document.getElementById('btn_asignar_no');
+    var inputF    = document.getElementById('fecha_vencimiento');
+    var bloqueF   = document.getElementById('bloque_fecha');
+    var avisoNV   = document.getElementById('aviso_no_vence');
 
     /* ------------------------------------------------------------------
        ESTADO INTERNO
@@ -193,6 +202,17 @@ if (isset($_GET['producto_id'])) {
         errDiv.classList.toggle('hidden', !msg);
     }
 
+    // Muestra u oculta la fecha segun si el producto vence.
+    function pedirFecha(vence) {
+        inputF.required = vence;
+        if (!vence) {
+            inputF.value = '';
+            setError('fecha_error', '');
+        }
+        bloqueF.classList.toggle('hidden', !vence);
+        avisoNV.classList.toggle('hidden', vence);
+    }
+
     // Limpia el estado de "producto seleccionado".
     // NO toca barcodePendiente: ese estado es independiente y sobrevive
     // mientras el usuario pasa de escaneo sin match a busqueda por nombre.
@@ -201,6 +221,7 @@ if (isset($_GET['producto_id'])) {
         productoSelId  = 0;
         productoSelNom = '';
         productoSelBc  = null;
+        pedirFecha(true);
         ocultarBanner();
         mostrarError('');
     }
@@ -217,7 +238,8 @@ if (isset($_GET['producto_id'])) {
     /* ------------------------------------------------------------------
        SELECCIONAR PRODUCTO
        ------------------------------------------------------------------ */
-    function seleccionar(id, nombre, barcode) {
+    function seleccionar(id, nombre, barcode, vence) {
+        vence = Number(vence) !== 0;
         hiddenP.value  = id;
         productoSelId  = id;
         productoSelNom = nombre;
@@ -238,9 +260,10 @@ if (isset($_GET['producto_id'])) {
             ocultarBanner();
         }
 
-        // Pasar foco a fecha de vencimiento
+        // Pasar foco a la fecha (o a la cantidad si no vence)
+        pedirFecha(vence);
         setTimeout(function () {
-            var f = document.getElementById('fecha_vencimiento');
+            var f = vence ? inputF : document.getElementById('cantidad');
             if (f) f.focus();
         }, 80);
     }
@@ -279,7 +302,7 @@ if (isset($_GET['producto_id'])) {
 
             fila.addEventListener('mousedown', function (e) {
                 e.preventDefault();
-                seleccionar(r.id, r.nombre, r.barcode);
+                seleccionar(r.id, r.nombre, r.barcode, r.vence);
             });
 
             autoList.appendChild(fila);
@@ -305,7 +328,7 @@ if (isset($_GET['producto_id'])) {
                     // Match exacto por barcode: limpiar pendiente y autoseleccionar
                     barcodePendiente = '';
                     var r = data.resultados[0];
-                    seleccionar(r.id, r.nombre, r.barcode);
+                    seleccionar(r.id, r.nombre, r.barcode, r.vence);
                     return;
                 }
 
@@ -443,7 +466,8 @@ if (isset($_GET['producto_id'])) {
         var id  = <?= (int)$producto_preseleccionado['id'] ?>;
         var nom = <?= json_encode($producto_preseleccionado['nombre']) ?>;
         var bc  = <?= json_encode($producto_preseleccionado['barcode'] ?? null) ?>;
-        seleccionar(id, nom, bc);
+        var ven = <?= (int)$producto_preseleccionado['vence'] ?>;
+        seleccionar(id, nom, bc, ven);
     })();
     <?php else: ?>
     inputP.focus();
@@ -470,7 +494,7 @@ if (isset($_GET['producto_id'])) {
             setError('producto_error', '');
         }
 
-        if (!document.getElementById('fecha_vencimiento').value) {
+        if (inputF.required && !inputF.value) {
             setError('fecha_error', 'Selecciona una fecha de vencimiento.');
             ok = false;
         } else {
@@ -481,8 +505,15 @@ if (isset($_GET['producto_id'])) {
         if (!c || c <= 0) {
             setError('cantidad_error', 'La cantidad debe ser mayor a 0.');
             ok = false;
+        } else if (c > <?= LOTE_CANTIDAD_MAX ?>) {
+            setError('cantidad_error', 'Cantidad demasiado alta. Revisa que no sea un c\u00f3digo de barras.');
+            ok = false;
         } else {
             setError('cantidad_error', '');
+        }
+
+        if (ok && c >= <?= LOTE_CANTIDAD_AVISO ?>) {
+            ok = confirm('Vas a ingresar ' + c.toLocaleString('es') + ' unidades de "' + productoSelNom + '".\n\n\u00bfLa cantidad es correcta?');
         }
 
         return ok;

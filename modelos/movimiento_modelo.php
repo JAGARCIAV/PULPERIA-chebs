@@ -35,7 +35,7 @@ function obtenerMovimientos($conexion, $producto_id = null, $limite = 50, $offse
                 JOIN productos p ON m.producto_id = p.id
                 LEFT JOIN lotes l ON m.lote_id = l.id
                 WHERE m.producto_id = ?
-                ORDER BY m.fecha DESC, m.id DESC
+                ORDER BY m.id DESC
                 LIMIT ? OFFSET ?";
 
         $stmt = $conexion->prepare($sql);
@@ -44,12 +44,17 @@ function obtenerMovimientos($conexion, $producto_id = null, $limite = 50, $offse
         return $stmt->get_result();
     }
 
+    // Se leen solo los movimientos de la página, desde el último, y recién ahí se buscan sus
+    // nombres. El id sigue el mismo orden que la fecha (siempre se guardan con la hora del
+    // momento) y tiene índice; ordenar por fecha obligaba a recorrer toda la tabla.
     $sql = "SELECT m.*, p.nombre AS producto, l.fecha_vencimiento
-            FROM movimientos_inventario m
+            FROM (SELECT id FROM movimientos_inventario
+                  ORDER BY id DESC
+                  LIMIT ? OFFSET ?) pag
+            JOIN movimientos_inventario m ON m.id = pag.id
             JOIN productos p ON m.producto_id = p.id
             LEFT JOIN lotes l ON m.lote_id = l.id
-            ORDER BY m.fecha DESC, m.id DESC
-            LIMIT ? OFFSET ?";
+            ORDER BY m.id DESC";
 
     $stmt = $conexion->prepare($sql);
     $stmt->bind_param("ii", $limite, $offset);

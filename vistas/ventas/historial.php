@@ -132,41 +132,33 @@ while($row = $ventasRs->fetch_assoc()){
 }
 ?>
 
-<div class="max-w-7xl mx-auto px-4 py-8">
+<div class="max-w-7xl mx-auto px-4 py-6">
 
-  <!-- Header -->
-  <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
-    <div>
-      <h1 class="text-3xl font-black text-chebs-black">Historial de ventas</h1>
-      <p class="text-sm text-gray-600">Filtra por fecha, turno o responsable.</p>
-    </div>
-
-    <a href="/PULPERIA-CHEBS/vistas/ventas/venta.php"
-       class="inline-flex items-center justify-center px-6 py-3 rounded-2xl bg-chebs-green text-white font-black
-              hover:bg-chebs-greenDark transition shadow-soft">
-      🧾 Ir a ventas
-    </a>
+  <!-- Título -->
+  <div class="flex items-center justify-between gap-4 mb-3">
+    <h1 class="text-2xl font-black text-chebs-black">Historial de ventas</h1>
+    <a href="/PULPERIA-CHEBS/vistas/ventas/venta.php" class="px-4 py-2 rounded-2xl font-black text-sm transition whitespace-nowrap border border-chebs-green bg-chebs-green text-white hover:bg-chebs-greenDark">🧾 Ir a caja</a>
   </div>
 
-  <!-- Filtros -->
-  <div class="bg-white border border-chebs-line rounded-3xl shadow-soft p-6 mb-6">
-    <form method="GET" class="grid grid-cols-1 md:grid-cols-7 gap-4 items-end">
+  <!-- Filtros: una sola fila; si la pantalla es angosta, bajan solos -->
+  <div class="bg-white border border-chebs-line rounded-3xl shadow-soft px-6 py-4 mb-4">
+    <form method="GET" class="flex flex-wrap gap-3 items-end">
 
       <!-- Fecha -->
-      <div class="md:col-span-1">
-        <label class="block text-sm font-bold mb-2 text-chebs-black">Fecha</label>
+      <div style="flex:1 1 150px">
+        <label class="block text-xs font-bold mb-1 text-gray-600">Fecha</label>
         <input type="date"
                name="fecha"
                value="<?= htmlspecialchars($_GET['fecha'] ?? '') ?>"
-               class="w-full px-4 py-3 rounded-2xl border border-chebs-line
+               class="w-full px-4 py-2 text-sm rounded-2xl border border-chebs-line
                       focus:outline-none focus:ring-2 focus:ring-green-600/40">
       </div>
 
       <!-- Turno -->
-      <div class="md:col-span-1">
-        <label class="block text-sm font-bold mb-2 text-chebs-black">Turno</label>
+      <div style="flex:1 1 120px">
+        <label class="block text-xs font-bold mb-1 text-gray-600">Turno</label>
         <select name="turno"
-                class="w-full px-4 py-3 rounded-2xl border border-chebs-line bg-white
+                class="w-full px-4 py-2 text-sm rounded-2xl border border-chebs-line bg-white
                        focus:outline-none focus:ring-2 focus:ring-green-600/40">
           <option value="">Todos</option>
           <option value="mañana" <?= (($_GET['turno'] ?? '') === 'mañana' ? 'selected' : '') ?>>Mañana</option>
@@ -175,10 +167,10 @@ while($row = $ventasRs->fetch_assoc()){
       </div>
 
       <!-- Estado (activas / anuladas) -->
-      <div class="md:col-span-1">
-        <label class="block text-sm font-bold mb-2 text-chebs-black">Estado</label>
+      <div style="flex:1 1 140px">
+        <label class="block text-xs font-bold mb-1 text-gray-600">Estado</label>
         <select name="estado"
-                class="w-full px-4 py-3 rounded-2xl border border-chebs-line bg-white
+                class="w-full px-4 py-2 text-sm rounded-2xl border border-chebs-line bg-white
                        focus:outline-none focus:ring-2 focus:ring-green-600/40">
           <option value="todas"    <?= ($estado === 'todas'    ? 'selected' : '') ?>>Todas</option>
           <option value="activas"  <?= ($estado === 'activas'  ? 'selected' : '') ?>>Solo activas</option>
@@ -187,10 +179,10 @@ while($row = $ventasRs->fetch_assoc()){
       </div>
 
       <!-- Tipo búsqueda -->
-      <div class="md:col-span-1">
-        <label class="block text-sm font-bold mb-2 text-chebs-black">Buscar por</label>
+      <div style="flex:1 1 140px">
+        <label class="block text-xs font-bold mb-1 text-gray-600">Buscar por</label>
         <select name="tipo"
-                class="w-full px-4 py-3 rounded-2xl border border-chebs-line bg-white
+                class="w-full px-4 py-2 text-sm rounded-2xl border border-chebs-line bg-white
                        focus:outline-none focus:ring-2 focus:ring-green-600/40">
           <option value="id" <?= (($_GET['tipo'] ?? 'id') === 'id' ? 'selected' : '') ?>>ID Venta</option>
           <option value="responsable" <?= (($_GET['tipo'] ?? '') === 'responsable' ? 'selected' : '') ?>>Responsable</option>
@@ -198,36 +190,26 @@ while($row = $ventasRs->fetch_assoc()){
       </div>
 
       <!-- Texto búsqueda -->
-      <div class="md:col-span-2">
-        <label class="block text-sm font-bold mb-2 text-chebs-black">Texto</label>
+      <div style="flex:2 1 200px">
+        <label class="block text-xs font-bold mb-1 text-gray-600">Texto</label>
         <input type="text"
                name="busqueda"
                placeholder="Ej: 120 | Juan | Maria..."
                value="<?= htmlspecialchars($_GET['busqueda'] ?? '') ?>"
-               class="w-full px-4 py-3 rounded-2xl border border-chebs-line
+               class="w-full px-4 py-2 text-sm rounded-2xl border border-chebs-line
                       focus:outline-none focus:ring-2 focus:ring-green-600/40">
       </div>
 
-      <!-- Botones -->
-      <div class="md:col-span-1 flex gap-3 md:justify-end">
-        <button type="submit"
-                class="px-6 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark transition shadow-soft
-                       whitespace-nowrap min-w-[120px]">
-          Filtrar
-        </button>
-
-        <a href="historial.php"
-           class="px-6 py-3 rounded-2xl border border-chebs-line bg-white font-black hover:bg-chebs-soft transition text-center
-                  whitespace-nowrap min-w-[120px]">
-          Limpiar
-        </a>
+      <div class="flex gap-2">
+        <button type="submit" class="px-4 py-2 rounded-2xl font-black text-sm transition whitespace-nowrap border border-chebs-green bg-chebs-green text-white hover:bg-chebs-greenDark">Filtrar</button>
+        <a href="historial.php" class="px-4 py-2 rounded-2xl font-black text-sm transition whitespace-nowrap border border-chebs-line bg-white hover:bg-chebs-soft text-center">Limpiar</a>
       </div>
 
     </form>
   </div>
 
   <!-- Tabla -->
-  <div class="bg-white border border-chebs-line rounded-3xl shadow-soft overflow-hidden">
+  <div id="lista_resultados" class="bg-white border border-chebs-line rounded-3xl shadow-soft overflow-hidden">
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-gray-100">
@@ -447,5 +429,6 @@ while($row = $ventasRs->fetch_assoc()){
 </script>
 
 <script src="../../public/js/ventas_historial.js"></script>
+<script src="../../public/js/lista_paginada.js?v=<?= filemtime(__DIR__ . '/../../public/js/lista_paginada.js') ?>"></script>
 
 <?php include "../layout/footer.php"; ?>

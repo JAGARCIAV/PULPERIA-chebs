@@ -25,7 +25,7 @@ if (mb_strlen($q) < 1) {
 // ---------------------------------------------------------------------------
 if (preg_match('/^\d{6,50}$/', $q)) {
     $stmt = $conexion->prepare(
-        'SELECT id, nombre, barcode FROM productos WHERE barcode = ? AND activo = 1 LIMIT 1'
+        'SELECT id, nombre, barcode, vence FROM productos WHERE barcode = ? AND activo = 1 LIMIT 1'
     );
     if (!$stmt) {
         echo json_encode(['modo' => 'error', 'resultados' => []]);
@@ -45,6 +45,7 @@ if (preg_match('/^\d{6,50}$/', $q)) {
                     'id'      => (int)$row['id'],
                     'nombre'  => $row['nombre'],
                     'barcode' => $row['barcode'],
+                    'vence'   => (int)$row['vence'],
                 ]
             ]
         ]);
@@ -66,7 +67,7 @@ if (mb_strlen($q) < 2) {
 
 $like = '%' . $q . '%';
 $stmt = $conexion->prepare(
-    'SELECT id, nombre, barcode FROM productos
+    'SELECT id, nombre, barcode, vence FROM productos
      WHERE activo = 1 AND nombre LIKE ?
      ORDER BY nombre ASC
      LIMIT 15'
@@ -85,6 +86,7 @@ while ($row = $res->fetch_assoc()) {
         'id'      => (int)$row['id'],
         'nombre'  => $row['nombre'],
         'barcode' => $row['barcode'], // null si el producto aun no tiene codigo
+        'vence'   => (int)$row['vence'],
     ];
 }
 $stmt->close();

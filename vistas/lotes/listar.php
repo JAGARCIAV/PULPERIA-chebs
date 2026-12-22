@@ -6,7 +6,28 @@ require_once "../../config/conexion.php";
 require_once "../../modelos/lote_modelo.php";
 include "../layout/header.php";
 
-$lotes = obtenerLotes($conexion);
+// ✅ Filtros, orden y paginación (los resuelve la base de datos)
+$q      = trim((string)($_GET['q'] ?? ''));
+$estado = (($_GET['estado'] ?? '') === 'inactivos') ? 'inactivos' : 'activos';
+$orden  = (($_GET['orden'] ?? '') === 'venc') ? 'venc' : 'nombre';
+$dir    = (($_GET['dir'] ?? '') === 'desc') ? 'desc' : 'asc';
+$verActivos = ($estado === 'activos') ? 1 : 0;
+
+$limite       = 50;
+$total        = contarLotesLista($conexion, $q, $verActivos);
+$totalPaginas = max(1, (int)ceil($total / $limite));
+$pagina       = min(max(1, (int)($_GET['pagina'] ?? 1)), $totalPaginas);
+$offset       = ($pagina - 1) * $limite;
+$lotes        = obtenerLotesLista($conexion, $q, $verActivos, $orden, $dir, $limite, $offset);
+
+$nombreTotal = $verActivos ? 'lotes activos' : 'lotes desactivados';
+$qBase = array_filter(['q' => $q, 'estado' => $estado, 'orden' => $orden, 'dir' => $dir], 'strlen');
+
+// Enlace del encabezado: si ya ordena por esa columna, invierte el sentido
+function enlaceOrden($campo, $orden, $dir, $qBase) {
+  $nuevo = ($campo === $orden && $dir === 'asc') ? 'desc' : 'asc';
+  return '?' . htmlspecialchars(http_build_query(['orden' => $campo, 'dir' => $nuevo] + $qBase));
+}
 ?>
 
 <div class="max-w-7xl mx-auto px-4 py-8">
@@ -26,12 +47,16 @@ $lotes = obtenerLotes($conexion);
   </div>
 
   <!-- Buscador + Filtro Activo/Inactivo -->
-  <div class="bg-pink-50 border-2 border-pink-50 rounded-3xl shadow-soft p-4 mb-6">
+  <form id="form_filtros" method="GET" class="bg-pink-50 border-2 border-pink-50 rounded-3xl shadow-soft p-4 mb-6">
+    <input type="hidden" name="estado" value="<?= $estado ?>">
     <div class="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
 
       <!-- Buscador -->
       <input id="buscador"
              type="text"
+             name="q"
+             value="<?= htmlspecialchars($q) ?>"
+             autocomplete="off"
              placeholder="Buscar por nombre de producto..."
              class="w-full lg:flex-1 px-4 py-3 rounded-2xl 
                     bg-pink-50 border-2 border-pink-300 
@@ -40,36 +65,33 @@ $lotes = obtenerLotes($conexion);
 
       <!-- Botones filtro -->
       <div class="flex gap-2">
-        <button id="btn_activos" type="button"
-                class="px-5 py-3 rounded-2xl font-black bg-green-600 text-white shadow-soft hover:bg-green-700 transition">
+        <button type="button" id="btn_activos" onclick="this.form.estado.value='activos'; this.form.submit()"
+           class="px-5 py-3 rounded-2xl font-black bg-green-600 text-white <?= $verActivos ? '' : 'opacity-60' ?> shadow-soft hover:bg-green-700 transition">
           Ver lotes activos
         </button>
 
-        <button id="btn_inactivos" type="button"
-                class="px-5 py-3 rounded-2xl font-black bg-red-600 text-white opacity-60 shadow-soft hover:bg-red-700 transition">
+        <button type="button" id="btn_inactivos" onclick="this.form.estado.value='inactivos'; this.form.submit()"
+           class="px-5 py-3 rounded-2xl font-black bg-red-600 text-white <?= $verActivos ? 'opacity-60' : '' ?> shadow-soft hover:bg-red-700 transition">
           Ver lotes desactivados
         </button>
       </div>
 
     </div>
-  </div>
+  </form>
 
   <!-- Tabla -->
-  <div class="bg-white border border-green-100 rounded-3xl shadow-soft overflow-hidden">
+  <div id="lista_resultados" class="bg-white border border-green-100 rounded-3xl shadow-soft overflow-hidden">
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-green-50">
           <tr class="text-left text-gray-800">
             <!-- ✅ CLICK PARA ORDENAR -->
-            <th id="th_producto"
-                class="px-4 py-3 font-black text-green-700 cursor-pointer select-none hover:bg-green-100">
-              Producto ⬍
+            <th class="px-4 py-3 font-black text-green-700 whitespace-nowrap">
+              <a href="<?= enlaceOrden('nombre', $orden, $dir, $qBase) ?>">Producto <?= $orden === 'nombre' ? ($dir === 'asc' ? 'A→Z' : 'Z→A') : '⬍' ?></a>
             </th>
 
-            <!-- ✅ CLICK PARA ORDENAR -->
-            <th id="th_venc"
-                class="px-4 py-3 font-black text-green-700 cursor-pointer select-none hover:bg-green-100">
-              Vencimiento ⬍
+            <th class="px-4 py-3 font-black text-green-700 whitespace-nowrap">
+              <a href="<?= enlaceOrden('venc', $orden, $dir, $qBase) ?>">Vencimiento <?= $orden === 'venc' ? ($dir === 'asc' ? '↑' : '↓') : '⬍' ?></a>
             </th>
 
             <th class="px-4 py-3 font-black text-green-700">Cantidad</th>
@@ -79,7 +101,12 @@ $lotes = obtenerLotes($conexion);
         </thead>
 
         <tbody id="tabla_body" class="divide-y divide-green-100">
-        <?php while($l = $lotes->fetch_assoc()) {
+        <?php if (!$lotes): ?>
+          <tr>
+            <td colspan="5" class="px-4 py-6 text-center text-gray-500">No se encontraron lotes.</td>
+          </tr>
+        <?php endif; ?>
+        <?php foreach ($lotes as $l) {
           $fechaV = $l['fecha_vencimiento'] ?? '';
           $vencido = false;
 
@@ -88,15 +115,8 @@ $lotes = obtenerLotes($conexion);
           }
 
           $activo = !empty($l['activo']) ? 1 : 0;
-
-          // ✅ datos para filtrar/ordenar (sin tocar backend)
-          $nombreKey = mb_strtolower(trim((string)($l['nombre'] ?? '')));
-          $vencKey   = ($fechaV && $fechaV !== '0000-00-00') ? $fechaV : '9999-12-31';
         ?>
-          <tr class="border-t border-green-100 hover:bg-green-50 transition <?= $vencido ? 'bg-red-50' : '' ?>"
-              data-activo="<?= (int)$activo ?>"
-              data-nombre="<?= htmlspecialchars($nombreKey) ?>"
-              data-venc="<?= htmlspecialchars($vencKey) ?>">
+          <tr class="border-t border-green-100 hover:bg-green-50 transition <?= $vencido ? 'bg-red-50' : '' ?>">
 
             <!-- Producto -->
             <td class="px-4 py-3">
@@ -184,6 +204,8 @@ $lotes = obtenerLotes($conexion);
         </tbody>
       </table>
     </div>
+
+    <?php include "../layout/paginacion.php"; ?>
   </div>
 
 </div>
@@ -241,108 +263,6 @@ document.addEventListener('keydown', (e) => {
 });
 </script>
 
-<script>
-/* ==========================================================
-   ✅ Buscador (debounce) + filtro activo/inactivo + orden
-   ========================================================== */
-
-const buscador = document.getElementById("buscador");
-const tbody = document.getElementById("tabla_body");
-
-const btnAct = document.getElementById("btn_activos");
-const btnIna = document.getElementById("btn_inactivos");
-
-const thProducto = document.getElementById("th_producto");
-const thVenc     = document.getElementById("th_venc");
-
-let mostrarActivos = true;
-let q = "";
-let orden = { campo: "nombre", dir: "asc" };
-let t = null;
-
-function filas() {
-  return Array.from(tbody.querySelectorAll("tr"));
-}
-
-function aplicarFiltro() {
-  const lista = filas();
-
-  for (const tr of lista) {
-    const activo = tr.dataset.activo === "1";
-    const nombre = tr.dataset.nombre || "";
-
-    const okEstado = mostrarActivos ? activo : !activo;
-    const okSearch = !q || nombre.includes(q);
-
-    tr.style.display = (okEstado && okSearch) ? "" : "none";
-  }
-}
-
-function ordenarPor(campo) {
-  const lista = filas();
-
-  if (orden.campo === campo) {
-    orden.dir = (orden.dir === "asc") ? "desc" : "asc";
-  } else {
-    orden.campo = campo;
-    orden.dir = "asc";
-  }
-
-  lista.sort((a,b) => {
-    const A = a.dataset[campo] || "";
-    const B = b.dataset[campo] || "";
-    if (A === B) return 0;
-
-    if (orden.dir === "asc") return (A > B) ? 1 : -1;
-    return (A < B) ? 1 : -1;
-  });
-
-  tbody.innerHTML = "";
-  lista.forEach(tr => tbody.appendChild(tr));
-
-  // ✅ actualizar texto del encabezado
-  if (campo === "nombre") {
-    thProducto.textContent = `Producto ${orden.dir === "asc" ? "A→Z" : "Z→A"}`;
-    thVenc.textContent = "Vencimiento ⬍";
-  } else {
-    thVenc.textContent = `Vencimiento ${orden.dir === "asc" ? "↑" : "↓"}`;
-    thProducto.textContent = "Producto ⬍";
-  }
-
-  aplicarFiltro();
-}
-
-// ✅ Botones de filtro
-btnAct.addEventListener("click", () => {
-  mostrarActivos = true;
-  btnAct.classList.remove("opacity-60");
-  btnIna.classList.add("opacity-60");
-  aplicarFiltro();
-});
-
-btnIna.addEventListener("click", () => {
-  mostrarActivos = false;
-  btnIna.classList.remove("opacity-60");
-  btnAct.classList.add("opacity-60");
-  aplicarFiltro();
-});
-
-// ✅ Buscador con debounce (no congela)
-buscador.addEventListener("input", () => {
-  clearTimeout(t);
-  t = setTimeout(() => {
-    q = buscador.value.trim().toLowerCase();
-    aplicarFiltro();
-  }, 150);
-});
-
-// ✅ Click para ordenar
-thProducto.addEventListener("click", () => ordenarPor("nombre"));
-thVenc.addEventListener("click", () => ordenarPor("venc"));
-
-// Inicial
-aplicarFiltro();
-ordenarPor("nombre"); // arranca A→Z
-</script>
+<script src="../../public/js/lista_paginada.js?v=<?= filemtime(__DIR__ . '/../../public/js/lista_paginada.js') ?>"></script>
 
 <?php include "../layout/footer.php"; ?>

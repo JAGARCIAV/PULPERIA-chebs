@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . "/../config/auth.php";
-require_role(['admin']); // SOLO admin
+require_role(['admin','empleado']); // queda registrado quién retira (el usuario de la sesión)
 
 require_once __DIR__ . "/../config/conexion.php";
 require_once __DIR__ . "/../modelos/retiro_modelo.php";
@@ -15,10 +15,10 @@ if (!validate_csrf_token($_POST['csrf_token'] ?? '')) {
 
 $turnoId = (int)($_POST['turno_id'] ?? 0);
 $monto   = (float)($_POST['monto'] ?? 0);
-$motivo  = $_POST['motivo'] ?? null;
+$motivo  = is_string($_POST['motivo'] ?? null) ? $_POST['motivo'] : '';
 
-$adminId = (int)($_SESSION['user']['id'] ?? 0);
-if ($adminId <= 0) {
+$usuarioId = (int)($_SESSION['user']['id'] ?? 0);
+if ($usuarioId <= 0) {
     header("Location: /PULPERIA-CHEBS/vistas/login.php");
     exit;
 }
@@ -33,7 +33,7 @@ if ($monto <= 0) {
     exit;
 }
 
-$res = registrarRetiroCaja($conexion, $turnoId, $adminId, $monto, $motivo);
+$res = registrarRetiroCaja($conexion, $turnoId, $usuarioId, $monto, $motivo);
 
 if (!$res["ok"]) {
     header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php?ret_err=" . urlencode($res["msg"]));

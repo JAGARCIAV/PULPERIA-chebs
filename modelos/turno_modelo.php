@@ -35,7 +35,7 @@ function obtenerTurnoAbiertoHoy($conexion) {
 function totalRetirosTurno($conexion, $turno_id) {
     $turno_id = (int)$turno_id;
 
-    $stmt = $conexion->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM retiros_caja WHERE turno_id=?");
+    $stmt = $conexion->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM retiros_caja WHERE turno_id=? AND anulado=0");
     $stmt->bind_param("i", $turno_id);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
@@ -129,10 +129,24 @@ function abrirTurno($conexion, $responsable, $usuario_id, $efectivo_inicial_cont
  * - Si llega $efectivo_cierre_contado, calcula diferencia
  */
 function cerrarTurno($conexion, $turno_id, $efectivo_cierre_contado = null) {
+    // Transacción: ningún retiro puede entrar entre el cálculo y el cierre
+    $conexion->begin_transaction();
+    try {
+        $res = _cerrarTurnoBloqueado($conexion, $turno_id, $efectivo_cierre_contado);
+        if ($res["ok"]) $conexion->commit(); else $conexion->rollback();
+        return $res;
+    } catch (Throwable $e) {
+        $conexion->rollback();
+        error_log("CHEBS cierre de turno: " . $e->getMessage());
+        return ["ok"=>false, "msg"=>"No se pudo cerrar el turno. Intenta de nuevo."];
+    }
+}
+
+function _cerrarTurnoBloqueado($conexion, $turno_id, $efectivo_cierre_contado) {
     $turno_id = (int)$turno_id;
 
     // Traer el turno abierto
-    $stmt = $conexion->prepare("SELECT id, efectivo_inicial_contado FROM turnos WHERE id=? AND estado='abierto' LIMIT 1");
+    $stmt = $conexion->prepare("SELECT id, efectivo_inicial_contado FROM turnos WHERE id=? AND estado='abierto' LIMIT 1 FOR UPDATE");
     $stmt->bind_param("i", $turno_id);
     $stmt->execute();
     $turno = $stmt->get_result()->fetch_assoc();

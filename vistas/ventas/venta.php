@@ -7,6 +7,7 @@ require_once __DIR__ . "/../../modelos/producto_modelo.php";
 require_once __DIR__ . "/../../modelos/venta_modelo.php";
 require_once __DIR__ . "/../../modelos/turno_modelo.php";
 require_once __DIR__ . "/../../modelos/lote_modelo.php";
+require_once __DIR__ . "/../../modelos/retiro_modelo.php";
 
 include __DIR__ . "/../layout/header.php";
 
@@ -40,6 +41,14 @@ $totalRetiros = 0;
 if ($turnoAbierto && function_exists('totalRetirosTurno')) {
   $totalRetiros = (float) totalRetirosTurno($conexion, (int)$turnoAbierto['id']);
 }
+$retirosTurno = $turnoAbierto ? obtenerRetirosTurno($conexion, (int)$turnoAbierto['id']) : [];
+
+// ✅ Resumen del turno recién cerrado (se muestra una sola vez)
+$cierreResumen = null;
+if (isset($_GET['turno_cerrado']) && !empty($_SESSION['cierre_resumen'])) {
+  $cierreResumen = $_SESSION['cierre_resumen'];
+}
+unset($_SESSION['cierre_resumen']);
 
 // ✅ Efectivo inicial contado
 $montoInicialUI = 0;
@@ -567,6 +576,21 @@ if ($turnoAbierto) {
               <div class="text-sm font-semibold text-chebs-green bg-chebs-green/10 border border-chebs-green/20 px-4 py-3 rounded-2xl">
                 ✅ Turno cerrado.
               </div>
+              <?php if ($cierreResumen) { ?>
+                <div class="rounded-2xl border border-chebs-line bg-white p-4 space-y-2 text-sm text-gray-700" id="cierre_resumen">
+                  <div class="font-black text-chebs-black">Resumen del turno #<?= (int)$cierreResumen['turno_id'] ?></div>
+                  <div class="flex justify-between gap-3"><span class="font-semibold">Inicial contado</span><span class="tabular-nums">Bs <?= number_format($cierreResumen['monto_inicial'],2) ?></span></div>
+                  <div class="flex justify-between gap-3"><span class="font-semibold">Total vendido</span><span class="tabular-nums">Bs <?= number_format($cierreResumen['total_ventas'],2) ?></span></div>
+                  <div class="flex justify-between gap-3"><span class="font-semibold">Retiros</span><span class="tabular-nums text-red-600">− Bs <?= number_format($cierreResumen['total_retiros'],2) ?></span></div>
+                  <div class="flex justify-between gap-3"><span class="font-semibold">Efectivo esperado</span><span class="tabular-nums">Bs <?= number_format($cierreResumen['efectivo_esperado'],2) ?></span></div>
+                  <?php if ($cierreResumen['efectivo_cierre'] !== null) { ?>
+                    <div class="flex justify-between gap-3"><span class="font-semibold">Efectivo contado</span><span class="tabular-nums">Bs <?= number_format($cierreResumen['efectivo_cierre'],2) ?></span></div>
+                    <div class="flex justify-between gap-3"><span class="font-semibold">Diferencia</span><span class="tabular-nums font-black <?= round($cierreResumen['diferencia'],2) < 0 ? 'text-red-600' : 'text-chebs-green' ?>">Bs <?= number_format($cierreResumen['diferencia'],2) ?></span></div>
+                  <?php } ?>
+                  <?php $retirosLista = obtenerRetirosTurno($conexion, $cierreResumen['turno_id']);
+                        if ($retirosLista) include __DIR__ . "/../layout/retiros_lista.php"; ?>
+                </div>
+              <?php } ?>
             <?php } ?>
             <?php if (isset($_GET["turno_err"])) { ?>
               <div class="text-sm font-semibold text-red-700 bg-red-50 border border-red-200 px-4 py-3 rounded-2xl">
@@ -613,7 +637,11 @@ if ($turnoAbierto) {
 
               <div class="flex justify-between gap-3"><span class="font-semibold">Inicial contado</span><span class="tabular-nums">Bs <?= number_format($montoInicialUI,2) ?></span></div>
               <div class="flex justify-between gap-3"><span class="font-semibold">Total vendido</span><span class="tabular-nums">Bs <?= number_format($totalTurno,2) ?></span></div>
-              <div class="flex justify-between gap-3"><span class="font-semibold">Retiros</span><span class="tabular-nums">Bs <?= number_format($totalRetiros,2) ?></span></div>
+              <div class="flex justify-between gap-3"><span class="font-semibold">Retiros</span><span class="tabular-nums<?= $totalRetiros > 0 ? ' text-red-600' : '' ?>"><?= $totalRetiros > 0 ? '− ' : '' ?>Bs <?= number_format($totalRetiros,2) ?></span></div>
+              <?php if ($retirosTurno) { $retirosLista = $retirosTurno; include __DIR__ . "/../layout/retiros_lista.php"; } ?>
+              <?php if ($retirosTurno && $rol === 'admin') { ?>
+                <a href="/PULPERIA-CHEBS/vistas/perfiles/retiros.php" class="block text-center text-sm font-black text-chebs-green">Corregir o anular un retiro →</a>
+              <?php } ?>
 
               <div class="mt-3 rounded-2xl border border-chebs-line bg-chebs-soft/50 p-4 flex items-center justify-between">
                 <div class="text-sm font-semibold text-gray-700">Efectivo esperado</div>
@@ -623,13 +651,11 @@ if ($turnoAbierto) {
               </div>
             </div>
 
-            <?php if ($rol === 'admin') { ?>
-              <button type="button"
-                      class="mt-4 w-full px-5 py-3 rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition"
-                      onclick="abrirModal('modalRetiro')">
-                Retiro de caja (Admin)
-              </button>
-            <?php } ?>
+            <button type="button"
+                    class="mt-4 w-full px-5 py-3 rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition"
+                    onclick="abrirModal('modalRetiro')">
+              Retiro de caja
+            </button>
 
             <button type="button"
                     class="mt-3 w-full px-5 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark transition shadow-soft"
@@ -771,6 +797,13 @@ if ($turnoAbierto) {
         <div class="px-6 py-5 space-y-3">
           <input type="hidden" name="turno_id" value="<?= $turnoAbierto ? (int)$turnoAbierto["id"] : 0 ?>">
 
+          <div class="space-y-2 text-sm text-gray-700">
+            <div class="flex justify-between gap-3"><span class="font-semibold">Inicial contado</span><span class="tabular-nums">Bs <?= number_format($montoInicialUI,2) ?></span></div>
+            <div class="flex justify-between gap-3"><span class="font-semibold">Total vendido</span><span class="tabular-nums">Bs <?= number_format($totalTurno,2) ?></span></div>
+            <div class="flex justify-between gap-3"><span class="font-semibold">Retiros</span><span class="tabular-nums text-red-600">− Bs <?= number_format($totalRetiros,2) ?></span></div>
+            <?php if ($retirosTurno) { $retirosLista = $retirosTurno; include __DIR__ . "/../layout/retiros_lista.php"; } ?>
+          </div>
+
           <div class="rounded-2xl bg-chebs-soft/60 border border-chebs-line p-4">
             <div class="text-sm text-gray-600">Efectivo esperado</div>
             <div class="text-2xl font-black text-chebs-green">
@@ -783,7 +816,7 @@ if ($turnoAbierto) {
   ¿Cuánto efectivo estás dejando?
 </label>
           <input type="number" step="0.01" name="efectivo_cierre" id="cerrar_efectivo"
-                 value="<?= number_format($efectivoEsperadoUI,2,'.','') ?>"
+                 value="<?= number_format(max(0, $efectivoEsperadoUI),2,'.','') ?>"
                  required
                  class="w-full rounded-2xl border border-chebs-line px-4 py-3 outline-none focus:ring-4 focus:ring-chebs-soft bg-white">
           <div class="text-xs text-gray-500">(Cuenta el dinero físico en caja y escribe el total)</div>
@@ -807,18 +840,18 @@ if ($turnoAbierto) {
   </div>
 </div>
 
-<!-- ✅ MODAL: RETIRO ADMIN -->
-<?php if ($rol === 'admin') { ?>
+<!-- ✅ MODAL: RETIRO (admin y personal) -->
+<?php if ($turnoAbierto) { ?>
 <div id="modalRetiro" class="chebs-hidden fixed inset-0 z-[9999]">
   <div class="absolute inset-0 bg-black/40" onclick="cerrarModal('modalRetiro')"></div>
   <div class="absolute inset-0 flex items-center justify-center p-4">
     <div class="w-full max-w-lg rounded-3xl bg-white shadow-soft border border-chebs-line overflow-hidden">
       <div class="px-6 py-5 border-b border-chebs-line">
         <h3 class="text-lg font-black text-chebs-black">Retiro de caja</h3>
-        <p class="text-sm text-gray-500">Solo Admin. Registra un retiro del turno actual.</p>
+        <p class="text-sm text-gray-500">Se registrará a nombre de <b><?= htmlspecialchars($_SESSION['user']['nombre'] ?? '') ?></b>.</p>
       </div>
 
-      <form action="../../controladores/retiro_guardar.php" method="POST" onsubmit="return abrirConfirmacion('confirmRetiro');">
+      <form action="../../controladores/retiro_guardar.php" method="POST" data-esperado="<?= number_format($efectivoEsperadoUI,2,'.','') ?>" onsubmit="return abrirConfirmacion('confirmRetiro');">
         <div class="px-6 py-5 space-y-3">
           <input type="hidden" name="csrf_token" value="<?= get_csrf_token() ?>">
           <input type="hidden" name="turno_id" value="<?= $turnoAbierto ? (int)$turnoAbierto["id"] : 0 ?>">
@@ -840,21 +873,24 @@ if ($turnoAbierto) {
             step="0.01"
             name="monto"
             id="retiro_monto"
-            value="0"
+            min="0.01"
+            placeholder="Ej.: 20"
             required
             class="w-full rounded-2xl border border-chebs-line px-4 py-3 outline-none focus:ring-4 focus:ring-chebs-soft bg-white"
           >
 
           <!-- ✅ Label asociado (agregamos id al input) -->
           <label for="retiro_motivo" class="text-sm font-semibold text-chebs-black">
-            Motivo (opcional)
+            ¿Para qué se retira?
           </label>
           <input
             type="text"
             name="motivo"
             id="retiro_motivo"
             maxlength="255"
-            placeholder="Ej: deposito, guardar dinero…"
+            required
+            autocomplete="off"
+            placeholder="Ej.: completar pago a proveedor"
             class="w-full rounded-2xl border border-chebs-line px-4 py-3 outline-none focus:ring-4 focus:ring-chebs-soft bg-white"
           >
 
@@ -1198,8 +1234,18 @@ function abrirConfirmacion(tipo){
       document.getElementById('retiro_monto').focus();
       return false;
     }
+    if (!document.getElementById('retiro_motivo').value.trim()) {
+      setError('retiro_error', 'Escribe para qué se retira.');
+      document.getElementById('retiro_motivo').focus();
+      return false;
+    }
     setError('retiro_error', '');
-    confirmarSubmit('#modalRetiro form', 'Registrar retiro', '¿Deseas registrar este retiro de caja?');
+    const esperado = parseFloat(document.querySelector('#modalRetiro form').dataset.esperado);
+    let texto = '¿Registrar un retiro de Bs ' + v.toFixed(2) + '?';
+    if (v > esperado) {
+      texto = '⚠️ Vas a retirar Bs ' + v.toFixed(2) + ', pero según el sistema en caja hay Bs ' + esperado.toFixed(2) + '. Revisa el monto. ¿Registrar de todos modos?';
+    }
+    confirmarSubmit('#modalRetiro form', 'Registrar retiro', texto);
     return false;
   }
 
@@ -1780,7 +1826,12 @@ document.addEventListener('click', (e) => {
 
   const guardado = localStorage.getItem(KEY);
   const minimizadoInicial = (guardado === null) ? true : (guardado === "1");
-  pintar(minimizadoInicial);
+  // Si hay un aviso (turno, retiro, resumen de cierre) se abre para que se vea.
+  // Luego se limpia la URL para que no reaparezca al recargar.
+  const params = new URLSearchParams(location.search);
+  const hayAviso = ['turno_ok','turno_cerrado','turno_err','ret_ok','ret_err','corregir_ok'].some(k => params.has(k));
+  pintar(hayAviso ? false : minimizadoInicial);
+  if (hayAviso) history.replaceState(null, '', location.pathname);
 
   btn.addEventListener('click', () => {
     const estaMin = cont.classList.contains('hidden');
@@ -1791,5 +1842,5 @@ document.addEventListener('click', (e) => {
 })();
 </script>
 
-<script src="../../public/js/venta.js"></script>
+<script src="../../public/js/venta.js?v=<?= filemtime(__DIR__ . '/../../public/js/venta.js') ?>"></script>
 <?php include __DIR__ . "/../layout/footer.php"; ?>

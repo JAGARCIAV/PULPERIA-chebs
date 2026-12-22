@@ -25,19 +25,6 @@
     return;
   }
 
-  // ====== ✅ IMÁGENES (desde venta.php) ======
-  // En venta.php ya estás mandando window.__CHEBS_PRODUCTOS__ con img_url.
-  // Creamos un mapa por id para sacar la imagen rápido.
-  const productosData = Array.isArray(window.__CHEBS_PRODUCTOS__) ? window.__CHEBS_PRODUCTOS__ : [];
-  const IMG_BY_ID = new Map(
-    productosData.map(p => [Number(p.id), String(p.img_url || p.imagen || "")])
-  );
-
-  function getImgByProductoId(id) {
-    const k = Number(id);
-    return IMG_BY_ID.get(k) || "";
-  }
-
   // ====== Helpers ======
   function escapeHtml(str) {
     return String(str ?? "")
@@ -59,6 +46,13 @@
   let carrito = [];
   let total = 0;
   let enProcesoConfirmacion = false;
+
+  // Identifica este cobro. Solo cambia cuando el servidor responde que la venta
+  // se guardó; así, si se corta la conexión, reintentar no la registra dos veces.
+  let claveVenta = nuevaClave();
+  function nuevaClave() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  }
 
   function limpiarFormulario() {
     inputNombre.value = "";
@@ -122,10 +116,11 @@
 
       const nombreSeguro = escapeHtml(item.nombre);
 
-      // ✅ imagen (si no hay, icono)
+      // ✅ imagen (si no hay, o el archivo no existe, icono)
       const img = (item.imagen || "").trim();
       const imgHtml = img
-        ? `<img src="${img}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;">`
+        ? `<img src="${escapeHtml(img)}" alt="" style="width:100%;height:100%;object-fit:cover;"
+                onerror="this.outerHTML='<span style=&quot;font-size:22px;&quot;>🧃</span>'">`
         : `<span style="font-size:22px;">🧃</span>`;
 
       // alternar filas: rosado/blanco
@@ -261,6 +256,9 @@
   window.agregarDesdeFormulario = async () => {
     const nombre = inputNombre.value.trim();
     const producto_id = hiddenId.value;
+    // Imagen del producto elegido (la deja venta.php al seleccionar o escanear).
+    // Se lee aquí, antes del await, para que no se mezcle con otra selección.
+    const imgUrl = hiddenId.dataset.img || "";
     const cantidad = parseInt(cantidadEl.value, 10);
 
     if (!producto_id || !nombre) {
@@ -291,9 +289,6 @@
       else alert("❌ " + r.error);
       return;
     }
-
-    // ✅ imagen desde el mapa (usa lo que viene de venta.php)
-    const imgUrl = getImgByProductoId(producto_id);
 
     for (const it of r.items) {
       pushOrSum({
@@ -425,16 +420,26 @@ async function ejecutarConfirmacionVenta() {
   try {
     if (modalExiste() && typeof cerrarModal === "function") cerrarModal("modalConfirmacion");
 
-    const data = await fetchJSON(`${BASE_URL}/controladores/venta_confirmar.php`, { carrito });
+    const data = await fetchJSON(`${BASE_URL}/controladores/venta_confirmar.php`, { carrito, clave: claveVenta });
 
     if (!data || data.ok !== true) {
-      const msg = data?.msg || data?.error || "No se pudo registrar la venta";
+      let msg = data?.msg || data?.error || "No se pudo registrar la venta";
+      if (data?.ya_guardada) {
+        carrito = [];
+        claveVenta = nuevaClave();
+        renderizarTabla();
+        limpiarFormulario();
+      } else if (!data?.msg) {
+        // Sin respuesta clara: pudo guardarse o no
+        msg = "No llegó la respuesta del servidor. Vuelve a confirmar este mismo carrito: si la venta ya se guardó, no se cobrará dos veces.";
+      }
       if (typeof mostrarMensaje === "function") mostrarMensaje("❌ Error", msg);
       else alert("❌ " + msg);
       return;
     }
 
     carrito = [];
+    claveVenta = nuevaClave();
     renderizarTabla();
     limpiarFormulario();
 

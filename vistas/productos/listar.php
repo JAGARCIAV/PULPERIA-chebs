@@ -7,23 +7,29 @@ require_once "../../modelos/producto_modelo.php";
 
 include "../layout/header.php";
 
-$productos = obtenerProductosConStock($conexion);
 // ✅ base URL para construir src correcto
 $base = '/PULPERIA-CHEBS/';
 
-/* ======================================================
-   ✅ Detectar nombres duplicados (sin tocar DB)
-   - contamos nombres normalizados (trim + lowercase)
-   ====================================================== */
-$rows = [];
-$conteoNombre = [];
+// ✅ Filtros, orden y paginación (los resuelve la base de datos)
+$q         = trim((string)($_GET['q'] ?? ''));
+$categoria = normalizarCategoria($_GET['categoria'] ?? '', '');
+$orden     = (($_GET['orden'] ?? '') === 'id') ? 'id' : 'nombre';
+$dir       = (($_GET['dir'] ?? '') === 'desc') ? 'desc' : 'asc';
 
-if ($productos) {
-  while($r = $productos->fetch_assoc()){
-    $rows[] = $r;
-    $key = mb_strtolower(trim((string)($r['nombre'] ?? '')));
-    if ($key !== '') $conteoNombre[$key] = ($conteoNombre[$key] ?? 0) + 1;
-  }
+$limite       = 50;
+$total        = contarProductosLista($conexion, $q, $categoria);
+$totalPaginas = max(1, (int)ceil($total / $limite));
+$pagina       = min(max(1, (int)($_GET['pagina'] ?? 1)), $totalPaginas);
+$offset       = ($pagina - 1) * $limite;
+$rows         = obtenerProductosLista($conexion, $q, $categoria, $orden, $dir, $limite, $offset);
+
+$nombreTotal = 'productos';
+$qBase = array_filter(['q' => $q, 'categoria' => $categoria, 'orden' => $orden, 'dir' => $dir], 'strlen');
+
+// Enlace del encabezado: si ya ordena por esa columna, invierte el sentido
+function enlaceOrden($campo, $dirInicial, $orden, $dir, $qBase) {
+  $nuevo = ($campo === $orden) ? ($dir === 'asc' ? 'desc' : 'asc') : $dirInicial;
+  return '?' . htmlspecialchars(http_build_query(['orden' => $campo, 'dir' => $nuevo] + $qBase));
 }
 ?>
 
@@ -62,19 +68,33 @@ if ($productos) {
   </div>
 
   <!-- Buscador -->
-  <div class="bg-pink-50 border-2 border-pink-50 
-       rounded-3xl shadow-soft p-4 mb-6">
+  <form id="form_filtros" method="GET" class="bg-pink-50 border-2 border-pink-50 
+       rounded-3xl shadow-soft p-4 mb-6 flex flex-col md:flex-row gap-3">
     <input id="buscador"
            type="text"
+           name="q"
+           value="<?= htmlspecialchars($q) ?>"
+           autocomplete="off"
            placeholder="Buscar producto por nombre..."
            class="w-full px-4 py-3 rounded-2xl 
        bg-pink-50 border-2 border-pink-300 
        outline-none focus:ring-4 focus:ring-pink-200 
        focus:border-pink-500">
-  </div>
+
+    <select id="filtro_categoria"
+            name="categoria"
+            aria-label="Filtrar por categoría"
+            class="px-4 py-3 rounded-2xl bg-white border-2 border-pink-300 font-bold
+                   outline-none focus:ring-4 focus:ring-pink-200 focus:border-pink-500">
+      <option value="">Todas las categorías</option>
+      <?php foreach (categoriasProducto() as $clave => $texto): ?>
+        <option value="<?= htmlspecialchars($clave) ?>" <?= $categoria === $clave ? 'selected' : '' ?>><?= htmlspecialchars($texto) ?></option>
+      <?php endforeach; ?>
+    </select>
+  </form>
 
 <!-- Tabla -->
-<div class="bg-white border border-teal-100 rounded-3xl shadow-soft overflow-hidden">
+<div id="lista_resultados" class="bg-white border border-teal-100 rounded-3xl shadow-soft overflow-hidden">
   <div class="overflow-x-auto">
     <table class="w-full text-sm">
       
@@ -82,9 +102,8 @@ if ($productos) {
         <tr class="text-left text-gray-800">
           
           <!-- 🔽 ORDENAR POR ID -->
-          <th onclick="ordenarTabla(0, 'number')" 
-              class="px-4 py-3 font-black text-teal-700 cursor-pointer select-none">
-            ID ⬍
+          <th class="px-4 py-3 font-black text-teal-700 whitespace-nowrap">
+            <a href="<?= enlaceOrden('id', 'desc', $orden, $dir, $qBase) ?>">ID <?= $orden === 'id' ? ($dir === 'asc' ? '↑' : '↓') : '⬍' ?></a>
           </th>
 
           <th class="px-4 py-3 font-black text-teal-700">
@@ -92,9 +111,8 @@ if ($productos) {
           </th>
 
           <!-- 🔽 ORDENAR POR NOMBRE -->
-          <th onclick="ordenarTabla(2, 'string')" 
-              class="px-4 py-3 font-black text-teal-700 cursor-pointer select-none">
-            Nombre ⬍
+          <th class="px-4 py-3 font-black text-teal-700 whitespace-nowrap">
+            <a href="<?= enlaceOrden('nombre', 'asc', $orden, $dir, $qBase) ?>">Nombre <?= $orden === 'nombre' ? ($dir === 'asc' ? 'A→Z' : 'Z→A') : '⬍' ?></a>
           </th>
 
           <th class="px-4 py-3 font-black text-teal-700">Precio Unidad</th>
@@ -105,6 +123,11 @@ if ($productos) {
       </thead>
 
       <tbody id="tabla_body">
+      <?php if (!$rows): ?>
+        <tr>
+          <td colspan="7" class="px-4 py-6 text-center text-gray-500">No se encontraron productos.</td>
+        </tr>
+      <?php endif; ?>
       <?php foreach($rows as $p) {
 
 $stock = (int)($p['stock_total'] ?? 0);
@@ -116,8 +139,7 @@ $stock = (int)($p['stock_total'] ?? 0);
             : $base . ltrim($img_db, './');
         }
 
-        $nombreKey = mb_strtolower(trim((string)($p['nombre'] ?? '')));
-        $esDuplicado = ($nombreKey !== '' && ($conteoNombre[$nombreKey] ?? 0) >= 2);
+        $esDuplicado = ((int)$p['veces_nombre'] >= 2);
 
         // ✅ Si es duplicado: resaltar fila con amarillo suave
         $trClass = $esDuplicado
@@ -150,6 +172,9 @@ $stock = (int)($p['stock_total'] ?? 0);
                   Duplicado
                 </span>
               <?php endif; ?>
+            </div>
+            <div class="text-xs text-gray-500">
+              <?= htmlspecialchars(categoriasProducto()[$p['categoria']] ?? $p['categoria']) ?><?= (int)$p['vence'] === 0 ? ' · No vence' : '' ?>
             </div>
           </td>
 
@@ -186,66 +211,12 @@ $stock = (int)($p['stock_total'] ?? 0);
       </tbody>
     </table>
   </div>
+
+  <?php include "../layout/paginacion.php"; ?>
 </div>
 
 </div>
 
-<!-- 🔍 Buscador optimizado (debounce) -->
-<script>
-const buscador = document.getElementById("buscador");
-let t = null;
-
-buscador.addEventListener("input", () => {
-  clearTimeout(t);
-
-  t = setTimeout(() => {
-    const q = buscador.value.trim().toLowerCase();
-    const filas = document.querySelectorAll("#tabla_body tr");
-
-    for (const tr of filas) {
-      const nombre = (tr.children[2].textContent || '').toLowerCase();
-      tr.style.display = nombre.includes(q) ? "" : "none";
-    }
-  }, 150); // espera 150ms antes de ejecutar
-});
-</script>
-
-<!-- 🔽 ORDENADOR -->
-<script>
-let ordenActual = {};
-
-function ordenarTabla(columna, tipo) {
-  const tbody = document.getElementById("tabla_body");
-  const filas = Array.from(tbody.querySelectorAll("tr"));
-
-  if (!ordenActual[columna]) {
-    ordenActual[columna] = "desc";
-  } else {
-    ordenActual[columna] = ordenActual[columna] === "asc" ? "desc" : "asc";
-  }
-
-  filas.sort((a, b) => {
-    let A = a.children[columna].innerText.trim();
-    let B = b.children[columna].innerText.trim();
-
-    if (tipo === "number") {
-      A = parseFloat(A);
-      B = parseFloat(B);
-    } else {
-      A = A.toLowerCase();
-      B = B.toLowerCase();
-    }
-
-    if (ordenActual[columna] === "asc") {
-      return A > B ? 1 : -1;
-    } else {
-      return A < B ? 1 : -1;
-    }
-  });
-
-  tbody.innerHTML = "";
-  filas.forEach(fila => tbody.appendChild(fila));
-}
-</script>
+<script src="../../public/js/lista_paginada.js?v=<?= filemtime(__DIR__ . '/../../public/js/lista_paginada.js') ?>"></script>
 
 <?php include "../layout/footer.php"; ?>
