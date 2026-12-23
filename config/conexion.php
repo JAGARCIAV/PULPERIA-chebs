@@ -31,7 +31,8 @@ unset($_db_cfg);
 
 // Si MySQL está apagado o todavía arrancando, avisar en vez de dejar la página en blanco
 try {
-    $conexion = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
+    // "localhost" puede perder hasta 2 segundos por página probando antes otra dirección (IPv6)
+    $conexion = new mysqli(DB_HOST === 'localhost' ? '127.0.0.1' : DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
 } catch (mysqli_sql_exception $e) {
     error_log("CHEBS: Error de conexión MySQLi — " . $e->getMessage());
     if (peticion_de_js()) responder_json(503, "La base de datos todavía no responde. Espera unos segundos e intenta de nuevo.");

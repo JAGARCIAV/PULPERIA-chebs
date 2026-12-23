@@ -8,26 +8,41 @@ include "../layout/header.php";
 ?>
 
 <?php if(isset($_GET['creado']) && isset($_GET['id'])): ?>
-<div id="modalLote" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-  <div class="bg-white rounded-3xl p-8 w-full max-w-md shadow-soft border border-chebs-line">
-    <h2 class="text-xl font-black mb-3">Producto guardado 🎉</h2>
+<div id="modalLote" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50" role="dialog" aria-modal="true" aria-labelledby="modalLoteTitulo">
+  <div class="relative bg-white rounded-3xl p-8 w-full max-w-md shadow-soft border border-chebs-line">
+    <button type="button" onclick="cerrarModalLote()" aria-label="Cerrar"
+            class="absolute rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition"
+            style="top:16px;right:16px;width:40px;height:40px">✕</button>
+    <h2 id="modalLoteTitulo" class="text-xl font-black mb-3">Producto guardado</h2>
     <p class="text-gray-600 mb-6">
-      ¿Quieres crear el lote inicial para este producto?
+      ¿Quieres registrar ahora su primer lote (cantidad y vencimiento)?
     </p>
 
-    <div class="flex gap-4">
-      <a href="../lotes/registrar_lote.php?producto_id=<?= (int)$_GET['id'] ?>"
-         class="flex-1 text-center px-4 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark transition">
-        ➕ Crear lote
-      </a>
-
+    <a href="../lotes/registrar_lote.php?producto_id=<?= (int)$_GET['id'] ?>"
+       class="block text-center px-4 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark transition">
+      Crear lote
+    </a>
+    <div class="flex gap-3 mt-3">
+      <button type="button" onclick="cerrarModalLote()"
+              class="flex-1 text-center px-4 py-3 rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition">
+        Crear otro producto
+      </button>
       <a href="listar.php"
          class="flex-1 text-center px-4 py-3 rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition">
-        Solo guardar
+        Volver a la lista
       </a>
     </div>
   </div>
 </div>
+<script>
+// El producto ya está guardado: cerrar solo quita la ventana
+function cerrarModalLote(){
+  document.getElementById('modalLote')?.remove();
+  history.replaceState(null, '', 'crear.php');
+  document.querySelector('input[name="nombre"]').focus();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('modalLote')) cerrarModalLote(); });
+</script>
 <?php endif; ?>
 
 
@@ -183,6 +198,7 @@ document.addEventListener('keydown', (e)=>{
               class="w-full rounded-xl bg-white border-2 border-chebs-line px-3 py-2 text-gray-800
                      outline-none focus:ring-4 focus:ring-chebs-soft focus:border-chebs-green font-mono"
               placeholder="Escanea o escribe el codigo">
+            <div id="barcode_nota"></div>
             <div class="text-xs text-gray-500 mt-1">
               Puedes escanearlo con el lector apuntando aqui. Se asigna una sola vez.
             </div>
@@ -667,6 +683,19 @@ function validarPrecioCosto(){
 
   return true;
 }
+</script>
+
+<script>
+// El lector de códigos envía Enter al terminar: no debe guardar. Solo guarda el botón "Guardar".
+document.getElementById('form_producto').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault();
+  if (e.target.id !== 'input_barcode' || !e.target.value.trim()) return;
+  e.target.select(); // si se escanea otra vez, reemplaza el código en vez de sumarlo
+  const nota = document.getElementById('barcode_nota');
+  nota.textContent = 'Código leído. Completa lo que falte y presiona Guardar.';
+  nota.className = 'text-xs text-chebs-green font-semibold mt-1';
+});
 </script>
 
 <?php include "../layout/footer.php"; ?>

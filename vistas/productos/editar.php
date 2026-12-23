@@ -224,6 +224,7 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
               class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-chebs-line
                      outline-none focus:ring-4 focus:ring-chebs-soft focus:border-chebs-green font-mono"
               placeholder="Escanea o escribe el codigo">
+            <div id="barcode_nota"></div>
             <?php if(!empty($producto['barcode'])): ?>
               <div class="text-xs text-chebs-green font-semibold mt-1">
                 Codigo actual: <?= htmlspecialchars($producto['barcode']) ?>
@@ -739,6 +740,19 @@ function validarPrecioCosto(){
 
   return true;
 }
+</script>
+
+<script>
+// El lector de códigos envía Enter al terminar: no debe guardar. Solo guarda el botón "Guardar".
+document.getElementById('form_producto').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault();
+  if (e.target.id !== 'input_barcode' || !e.target.value.trim()) return;
+  e.target.select(); // si se escanea otra vez, reemplaza el código en vez de sumarlo
+  const nota = document.getElementById('barcode_nota');
+  nota.textContent = 'Código leído. Completa lo que falte y presiona Guardar.';
+  nota.className = 'text-xs text-chebs-green font-semibold mt-1';
+});
 </script>
 
 <?php include "../layout/footer.php"; ?>

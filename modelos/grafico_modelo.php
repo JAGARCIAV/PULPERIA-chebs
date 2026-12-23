@@ -129,3 +129,20 @@ function grafSinVentas($conexion, $categoria, $desde, $hasta, $limite, $offset =
         " ORDER BY ultima IS NOT NULL, ultima, p.nombre, p.id LIMIT ? OFFSET ?",
         'ssssii', [$categoria, $hasta, $desde, $hasta, (int)$limite, (int)$offset]);
 }
+
+/** Para el Excel: cada producto en cada mes. 'costo' solo suma las líneas con costo conocido, que valen 'con_costo'. */
+function grafExportar($conexion, $desde, $hasta) {
+    $costo = GRAF_COSTO;
+    $filas = _grafFilas($conexion, "SELECT DATE_FORMAT(v.fecha,'%Y-%m') AS mes, p.id,
+            SUM(" . GRAF_UNIDADES . ") AS unidades, SUM(d.subtotal) AS total,
+            COALESCE(SUM(($costo) * d.cantidad),0) AS costo,
+            SUM(IF(($costo) IS NULL, 0, d.subtotal)) AS con_costo
+         FROM ventas v
+         STRAIGHT_JOIN detalle_venta d ON d.venta_id = v.id
+         JOIN productos p ON p.id = d.producto_id
+         LEFT JOIN producto_presentaciones pp ON pp.id = d.presentacion_id
+         WHERE v.anulada = 0 AND v.fecha >= ? AND v.fecha < ?
+         GROUP BY mes, p.id", 'ss', [$desde, $hasta]);
+    foreach ($filas as &$f) foreach (['unidades', 'total', 'costo', 'con_costo'] as $k) $f[$k] = (float)$f[$k];
+    return $filas;
+}

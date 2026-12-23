@@ -137,6 +137,11 @@ if ($ver === 'general') {
   if ($lista === 'menos') $maxPag = max($maxPag, $medida === 'total' ? 50 : 10);
 }
 
+/* ========= Meses que se pueden descargar en Excel ========= */
+$lim = $conexion->query("SELECT MIN(fecha) AS a, MAX(fecha) AS b FROM ventas WHERE anulada=0")->fetch_assoc();
+$mesesX = [];
+if ($lim['a']) for ($d = strtotime(substr($lim['b'], 0, 7) . '-01'); $d >= strtotime(substr($lim['a'], 0, 7) . '-01'); $d = strtotime('-1 month', $d)) $mesesX[date('Y-m', $d)] = ucfirst($MES[(int)date('n', $d)]) . date(' Y', $d);
+
 /* ========= Piezas ========= */
 function ico($n) {
   $p = [
@@ -181,6 +186,27 @@ include __DIR__ . "/../layout/header.php";
       <a class="s-lib <?= $cat === 'libreria' ? 'on' : '' ?>" <?= $cat === 'libreria' ? 'aria-current="page"' : '' ?> href="<?= $url(['cat' => 'libreria', 'producto' => null] + $verCat) ?>"><?= ico('lapiz') ?>Librería</a>
       <a class="s-gen <?= $cat === 'general' ? 'on' : '' ?>" <?= $cat === 'general' ? 'aria-current="page"' : '' ?> href="<?= $url(['cat' => 'general', 'ver' => null, 'lista' => null, 'medida' => null, 'producto' => null]) ?>"><?= ico('barras') ?>General</a>
     </nav>
+    <?php if ($mesesX): ?>
+    <details class="excel">
+      <summary class="btn">Descargar Excel</summary>
+      <div class="tj">
+        <p class="nota">Cada producto con unidades, precio mayorista, precio de venta y ganancia. Incluye pulpería y librería.</p>
+        <form method="GET" action="/PULPERIA-CHEBS/controladores/exportar_excel.php">
+          <label>Un mes <select name="mes"><?php foreach ($mesesX as $k => $t): ?><option value="<?= $k ?>"><?= $t ?></option><?php endforeach; ?></select></label>
+          <button class="btn">Descargar</button>
+        </form>
+        <form method="GET" action="/PULPERIA-CHEBS/controladores/exportar_excel.php">
+          <label>Un año <select name="anio"><?php foreach (array_unique(array_map(fn($k) => substr($k, 0, 4), array_keys($mesesX))) as $a): ?><option><?= $a ?></option><?php endforeach; ?></select></label>
+          <button class="btn">Descargar</button>
+        </form>
+        <form method="GET" action="/PULPERIA-CHEBS/controladores/exportar_excel.php">
+          <label>Desde <input type="date" name="desde" required max="<?= $hoy ?>" value="<?= $desde ?>"></label>
+          <label>Hasta <input type="date" name="hasta" required max="<?= $hoy ?>" value="<?= $hasta ?>"></label>
+          <button class="btn">Descargar</button>
+        </form>
+      </div>
+    </details>
+    <?php endif; ?>
     <?php if ($ver === 'productos'): ?>
       <a class="btn" href="<?= $url(['ver' => 'resumen', 'lista' => null, 'medida' => null]) ?>">← Volver al resumen</a>
     <?php endif; ?>

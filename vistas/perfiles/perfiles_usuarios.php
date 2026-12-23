@@ -68,13 +68,13 @@ SELECT
   SUM(CASE WHEN DATE(v.fecha)=? THEN v.total ELSE 0 END) AS vendido_hoy,
   SUM(CASE WHEN DATE(v.fecha) BETWEEN ? AND ? THEN v.total ELSE 0 END) AS vendido_mes
 FROM turnos t
-LEFT JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0
+LEFT JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0 AND v.fecha >= ?
 WHERE t.usuario_id IN ($placeholders)
 GROUP BY t.usuario_id
 ";
 $stmt = $conexion->prepare($sqlVendido);
-$params = array_merge([$hoy, $mesInicio, $mesFin], $ids);
-$stmt->bind_param("sss".$types, ...$params);
+$params = array_merge([$hoy, $mesInicio, $mesFin, $mesInicio], $ids);
+$stmt->bind_param("ssss".$types, ...$params);
 $stmt->execute();
 $res = $stmt->get_result();
 while($r = $res->fetch_assoc()){
@@ -138,7 +138,7 @@ SELECT
   ) AS ganancia_mes
 
 FROM turnos t
-JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0
+JOIN ventas v ON v.turno_id = t.id AND v.anulada = 0 AND v.fecha >= ?
 JOIN detalle_venta d ON d.venta_id = v.id
 JOIN productos p ON p.id = d.producto_id
 LEFT JOIN producto_presentaciones pp ON pp.id = d.presentacion_id
@@ -146,8 +146,8 @@ WHERE t.usuario_id IN ($placeholders)
 GROUP BY t.usuario_id
 ";
 $stmt = $conexion->prepare($sqlGanancia);
-$params = array_merge([$hoy, $mesInicio, $mesFin], $ids);
-$stmt->bind_param("sss".$types, ...$params);
+$params = array_merge([$hoy, $mesInicio, $mesFin, $mesInicio], $ids);
+$stmt->bind_param("ssss".$types, ...$params);
 $stmt->execute();
 $res = $stmt->get_result();
 while($r = $res->fetch_assoc()){
