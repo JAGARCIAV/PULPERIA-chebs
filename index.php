@@ -2,12 +2,17 @@
 require_once __DIR__ . "/config/auth.php";
 require_role(['admin','empleado']);
 
+// Inicio es solo del admin: el personal trabaja únicamente en Caja
+if ($_SESSION['user']['rol'] !== 'admin') {
+    header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php");
+    exit;
+}
+
 require_once __DIR__ . "/config/conexion.php";
 require_once __DIR__ . "/modelos/turno_modelo.php";
 require_once __DIR__ . "/modelos/lote_modelo.php";
 
-$nombre  = $_SESSION['user']['nombre'] ?? ($_SESSION['user']['usuario'] ?? '');
-$esAdmin = (($_SESSION['user']['rol'] ?? '') === 'admin');
+$nombre = $_SESSION['user']['nombre'] ?? ($_SESSION['user']['usuario'] ?? '');
 
 $DIAS  = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 $MESES = [1=>'enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
@@ -15,10 +20,10 @@ $e      = fn($s) => htmlspecialchars((string)$s);
 $fCorta = fn($f) => (int)substr($f, 8, 2) . ' ' . substr($MESES[(int)substr($f, 5, 2)], 0, 3);
 
 $turno = obtenerTurnoAbiertoHoy($conexion);
-$venc  = $esAdmin ? array_merge(obtenerLotesVencidosActivos($conexion), obtenerLotesPorVencer($conexion, 30)) : [];
+$venc  = array_merge(obtenerLotesVencidosActivos($conexion), obtenerLotesPorVencer($conexion, 30));
 
 // Accesos del admin: [dirección, título, descripción, dibujo]
-$accesos = !$esAdmin ? [] : [
+$accesos = [
   ['vistas/productos/listar.php', 'Productos', 'Crear, editar y poner precios', '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>'],
   ['vistas/lotes/listar.php', 'Lotes', 'Entradas y stock por lote', '<path d="M4 4h16v5H4zM5.500 9v11h13V9M10 13h4"/>'],
   ['vistas/movimientos/historial.php', 'Movimientos', 'Entradas, salidas y ajustes', '<path d="M7 4v15M3.500 15.500L7 19l3.500-3.500M17 20V5M13.500 8.500L17 5l3.500 3.500"/>'],
@@ -35,7 +40,6 @@ include __DIR__ . "/vistas/layout/header.php";
   .panel h1{font-size:30px;font-weight:700;line-height:1.2;letter-spacing:-.015em}
   .panel .fecha{color:#44523a;font-size:15px;margin:2px 0 22px}
   .panel .cuerpo{display:grid;grid-template-columns:1.75fr 1fr;gap:18px;align-items:stretch}
-  .panel .cuerpo.solo{grid-template-columns:1fr;max-width:620px}
   .panel .accesos{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:auto 1fr 1fr;gap:18px}
   .panel svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .panel .acc,.panel .venc{background:#fff;border-radius:18px;box-shadow:0 1px 2px rgba(40,60,25,.10),0 10px 28px rgba(40,60,25,.07)}
@@ -73,7 +77,7 @@ include __DIR__ . "/vistas/layout/header.php";
   <h1>Hola, <?= $e($nombre) ?></h1>
   <p class="fecha"><?= ucfirst($DIAS[(int)date('w')]) . date(' j') . ' de ' . $MESES[(int)date('n')] ?></p>
 
-  <div class="cuerpo<?= $esAdmin ? '' : ' solo' ?>">
+  <div class="cuerpo">
     <div class="accesos">
       <a class="caja-g" href="/PULPERIA-CHEBS/vistas/ventas/venta.php">
         <?= $dibujo('<path d="M3 11h18v9H3zM6 11V7h8v4M9 4h7v3M7 15.500h4M16 15.500h1.500"/>') ?>
@@ -85,7 +89,7 @@ include __DIR__ . "/vistas/layout/header.php";
       <?php endforeach; ?>
     </div>
 
-    <?php if ($esAdmin): $VER = 6; $hayVencidos = $venc && !isset($venc[0]['dias']); ?>
+    <?php $VER = 6; $hayVencidos = $venc && !isset($venc[0]['dias']); ?>
     <section class="venc">
       <h2>Vencidos y por vencer</h2>
       <?php if (!$venc): ?><p class="nada">Nada vencido ni por vencer en los próximos 30 días.</p><?php else: ?>
@@ -112,7 +116,6 @@ include __DIR__ . "/vistas/layout/header.php";
         b.textContent = abrir ? 'Ver menos' : 'Ver los <?= count($venc) ?>';
       });
     </script>
-    <?php endif; ?>
   </div>
 </div>
 <?php include __DIR__ . "/vistas/layout/footer.php"; ?>

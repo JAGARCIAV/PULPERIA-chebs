@@ -42,7 +42,7 @@ $enlaces = [
   ['vistas/ventas/graficos.php', 'Gráficos', $actGraf],
   ['vistas/perfiles/perfiles_usuarios.php', 'Usuarios', $actUsuarios],
 ];
-if (!$esAdmin) $enlaces = [$enlaces[0]];
+if (!$esAdmin) $enlaces = []; // el personal solo usa Caja
 
 /* ✅ Main ancho completo en Caja */
 $esCaja = $actCaja;
@@ -115,7 +115,7 @@ $esCaja = $actCaja;
     <div class="max-w-[1440px] mx-auto px-6">
       <div class="enc">
 
-        <a class="marca" href="/PULPERIA-CHEBS/index.php">
+        <a class="marca" href="/PULPERIA-CHEBS/<?= $esAdmin ? 'index.php' : 'vistas/ventas/venta.php' ?>">
           <!-- tamaño fijo aunque Tailwind no cargue -->
           <img src="/PULPERIA-CHEBS/public/img/logo.png" alt="" class="chebs-logo-fallback" style="width:36px !important;height:36px !important">
           <span><b>Pulpería Chebs</b><small><?= $esAdmin ? 'Administrador' : 'Empleado' ?></small></span>
