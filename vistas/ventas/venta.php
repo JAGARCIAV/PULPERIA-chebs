@@ -28,7 +28,11 @@ if ($turnoAbierto) {
   $desde = (int)($turnoAbierto["historial_desde_venta_id"] ?? 0);
   $turnoIdActual = (int)($turnoAbierto["id"] ?? 0);
 }
-$ultimasVentas = obtenerUltimasVentasDesde($conexion, $desde, 10, $turnoIdActual);
+// Se muestran 10; "Ver todas" pide el resto del turno, para poder anular una venta de hace horas
+$verTodas = isset($_GET['todas']) && $turnoAbierto;
+$ultimasVentas = obtenerUltimasVentasDesde($conexion, $desde, $verTodas ? 2000 : 11, $turnoIdActual)->fetch_all(MYSQLI_ASSOC);
+$hayMasVentas = !$verTodas && $turnoAbierto && count($ultimasVentas) > 10;
+if (!$verTodas) $ultimasVentas = array_slice($ultimasVentas, 0, 10);
 
 // ✅ Total vendido en turno
 $totalTurno = 0;
@@ -687,8 +691,8 @@ if ($turnoAbierto) {
   </div>
 
         <div class="px-3 py-5 md:px-4">
-          <div class="max-h-[54vh] overflow-auto pr-1 chebs-scroll space-y-4">
-            <?php while($v = $ultimasVentas->fetch_assoc()) { ?>
+          <div id="ventas_turno" class="max-h-[54vh] overflow-auto pr-1 chebs-scroll space-y-4">
+            <?php foreach ($ultimasVentas as $v) { ?>
               <div class="rounded-2xl border border-chebs-line px-3 py-3 bg-white hover:bg-chebs-soft/40 transition">
                 <div class="flex items-center justify-between gap-3">
                   <div class="font-black">Venta #<?= (int)$v['id'] ?></div>
@@ -726,6 +730,12 @@ if ($turnoAbierto) {
                   </div>
                 </div>
               </div>
+            <?php } ?>
+            <?php if ($hayMasVentas) { ?>
+              <button type="button" onclick="verTodasLasVentas(this)"
+                      class="w-full px-5 py-3 rounded-2xl border border-chebs-line font-black hover:bg-chebs-soft transition">
+                Ver todas las ventas del turno
+              </button>
             <?php } ?>
           </div>
         </div>
@@ -1103,6 +1113,24 @@ function abrirModal(id){
 }
 function cerrarModal(id){
   document.getElementById(id).classList.add('chebs-hidden');
+}
+
+// Trae la lista completa sin recargar la página, para no perder el carrito
+async function verTodasLasVentas(btn){
+  btn.disabled = true;
+  btn.textContent = 'Cargando…';
+  try {
+    const res = await fetch('venta.php?todas=1');
+    if (res.status === 401) { window.sesionVencida(); throw new Error('sesion'); }
+    const nueva = new DOMParser().parseFromString(await res.text(), 'text/html').getElementById('ventas_turno');
+    if (!res.ok || !nueva) throw new Error('respuesta');
+    const lista = document.getElementById('ventas_turno'), y = lista.scrollTop;
+    lista.replaceWith(nueva);
+    nueva.scrollTop = y;
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'No se pudo cargar. Intentar de nuevo';
+  }
 }
 
 // ESC para cerrar

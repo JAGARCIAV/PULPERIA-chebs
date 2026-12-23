@@ -46,27 +46,17 @@ function obtenerDetalleVentaPorVenta($conexion, $venta_id) {
 }
 
 /* ============================================================
-   VENTANA DE TIEMPO OPERATIVA
-   Minutos máximos para que un empleado pueda anular una venta.
-   Cambiar este valor para ajustar la política.
-   ============================================================ */
-if (!defined('CHEBS_VENTANA_CORRECCION_MIN')) {
-    define('CHEBS_VENTANA_CORRECCION_MIN', 10);
-}
-
-/* ============================================================
    VALIDAR PERMISO DE ANULACIÓN
    Reglas:
      admin    → puede anular cualquier venta no anulada
-     empleado → solo su turno actual, propio, dentro de ventana
+     empleado → solo ventas de su propio turno, mientras siga abierto
    Devuelve: ['ok' => bool, 'msg' => string]
    ============================================================ */
 function validarPermisoEdicionVenta(
     $conexion,
     array $venta,
     int $user_id,
-    string $rol,
-    int $minutos_ventana = CHEBS_VENTANA_CORRECCION_MIN
+    string $rol
 ): array {
 
     if ((int)($venta['anulada'] ?? 0) === 1) {
@@ -86,30 +76,12 @@ function validarPermisoEdicionVenta(
 
     // La venta debe pertenecer al turno actual
     if ((int)$venta['turno_id'] !== (int)$turno['id']) {
-        return ['ok' => false, 'msg' => 'Solo se pueden modificar ventas del turno actual.'];
+        return ['ok' => false, 'msg' => 'Esa venta es de un turno ya cerrado. Solo el administrador puede anularla.'];
     }
 
     // El turno debe ser del propio empleado
     if ((int)$turno['usuario_id'] !== $user_id) {
-        return ['ok' => false, 'msg' => 'Solo puedes modificar ventas de tu propio turno.'];
-    }
-
-    // Verificar ventana de tiempo
-    $stmt = $conexion->prepare(
-        "SELECT TIMESTAMPDIFF(MINUTE, fecha, NOW()) AS minutos FROM ventas WHERE id = ? LIMIT 1"
-    );
-    $ventaId = (int)($venta['id'] ?? 0);
-    $stmt->bind_param("i", $ventaId);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-
-    $minutos = (int)($row['minutos'] ?? 9999);
-    if ($minutos > $minutos_ventana) {
-        return [
-            'ok'  => false,
-            'msg' => "Solo se pueden modificar ventas de los últimos {$minutos_ventana} min. Esta venta tiene {$minutos} min.",
-        ];
+        return ['ok' => false, 'msg' => 'Este turno lo abrió otro usuario. Pide al administrador que anule la venta.'];
     }
 
     return ['ok' => true];
