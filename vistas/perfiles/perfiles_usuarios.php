@@ -184,16 +184,17 @@ $stmt->close();
 
 /* =========================
    4) TURNOS DE HOY (por usuario)
+   Incluye el que se abrió ayer y sigue abierto, o se cerró hoy pasada la medianoche
    ========================= */
 $sqlTurnosHoy = "
 SELECT id, usuario_id, abierto_en, cerrado_en, estado, efectivo_inicial_contado, efectivo_esperado, total_ventas, total_retiros, diferencia
 FROM turnos
-WHERE usuario_id IN ($placeholders) AND fecha = ?
+WHERE usuario_id IN ($placeholders) AND (fecha = ? OR estado = 'abierto' OR DATE(cerrado_en) = ?)
 ORDER BY id DESC
 ";
 $stmt = $conexion->prepare($sqlTurnosHoy);
-$params = array_merge($ids, [$hoy]);
-$stmt->bind_param($types."s", ...$params);
+$params = array_merge($ids, [$hoy, $hoy]);
+$stmt->bind_param($types."ss", ...$params);
 $stmt->execute();
 $res = $stmt->get_result();
 while($t = $res->fetch_assoc()){
@@ -432,7 +433,7 @@ while($u = $qAll->fetch_assoc()){
                         </span>
                       </div>
                       <div class="text-xs text-gray-500 tabular-nums">
-                        <?= htmlspecialchars(date('H:i', strtotime($t['abierto_en']))) ?>
+                        <?= htmlspecialchars(date(substr($t['abierto_en'], 0, 10) === $hoy ? 'H:i' : 'd/m H:i', strtotime($t['abierto_en']))) ?>
                         →
                         <?= $t['cerrado_en'] ? htmlspecialchars(date('H:i', strtotime($t['cerrado_en']))) : '—' ?>
                       </div>
