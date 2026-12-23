@@ -63,6 +63,17 @@
     if (stockInfo) stockInfo.textContent = "";
   }
 
+  // La sesión se cierra tras 30 min sin uso. Con el carrito vacío se va directo al ingreso.
+  window.sesionVencida = () => {
+    if (!carrito.length) {
+      location.href = BASE_URL + "/vistas/login.php?err=sesion_expirada";
+      return;
+    }
+    const aviso = "Se cerró por inactividad y esta venta no se guardó. Anota lo del carrito, presiona F5 e ingresa de nuevo.";
+    if (typeof mostrarMensaje === "function") mostrarMensaje("Tu sesión se cerró", aviso);
+    else alert(aviso);
+  };
+
   async function fetchJSON(url, payload) {
     const token = document.querySelector('meta[name="csrf-token"]')?.content;
     let res;
@@ -83,6 +94,11 @@
         alert("❌ No se pudo conectar con el servidor.");
       }
       return { ok: false, error: "Network error" };
+    }
+
+    if (res.status === 401) {
+      window.sesionVencida();
+      return { ok: false, sesion: true };
     }
 
     const text = await res.text();
@@ -252,8 +268,14 @@
     return { items };
   }
 
+  // Las usa el modal de presentaciones (venta.php)
+  window.desglosarUnidades = descomponerEnPresentaciones;
+  window.unidadesEnCarrito = (producto_id) => carrito.reduce(
+    (s, x) => s + (x.producto_id === producto_id ? x.unidades_reales : 0), 0);
+
   // ✅ botón Agregar (tu venta.php lo llama)
-  window.agregarDesdeFormulario = async () => {
+  // Con presentacionId, la cantidad son cajetillas/paquetes; sin él, unidades.
+  window.agregarDesdeFormulario = async (presentacionId = null) => {
     const nombre = inputNombre.value.trim();
     const producto_id = hiddenId.value;
     // Imagen del producto elegido (la deja venta.php al seleccionar o escanear).
@@ -276,6 +298,7 @@
     }
 
     const info = await obtenerProductoInfo(producto_id);
+    if (info.sesion) return;
     if (info.error || info.ok === false) {
       const msg = info.error || info.msg || "No se pudo obtener el producto";
       if (typeof mostrarMensaje === "function") mostrarMensaje("❌ Error", msg);
@@ -283,7 +306,22 @@
       return;
     }
 
-    const r = descomponerEnPresentaciones(info, cantidad);
+    let r;
+    if (presentacionId) {
+      const pres = (info.presentaciones || []).find(p => p.id === presentacionId);
+      r = pres
+        ? { items: [{
+            tipo: "paquete",
+            presentacion_id: pres.id,
+            nombre: `${info.nombre} - ${pres.nombre}`,
+            cantidad: cantidad,
+            precio: Number(pres.precio_venta),
+            unidades_reales: cantidad * pres.unidades
+          }] }
+        : { error: "Esa presentación ya no está disponible." };
+    } else {
+      r = descomponerEnPresentaciones(info, cantidad);
+    }
     if (r.error) {
       if (typeof mostrarMensaje === "function") mostrarMensaje("❌ Error", r.error);
       else alert("❌ " + r.error);
@@ -422,6 +460,7 @@ async function ejecutarConfirmacionVenta() {
 
     const data = await fetchJSON(`${BASE_URL}/controladores/venta_confirmar.php`, { carrito, clave: claveVenta });
 
+    if (data?.sesion) return;
     if (!data || data.ok !== true) {
       let msg = data?.msg || data?.error || "No se pudo registrar la venta";
       if (data?.ya_guardada) {

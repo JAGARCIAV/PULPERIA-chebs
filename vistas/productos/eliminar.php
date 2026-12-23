@@ -5,10 +5,6 @@ require_role(['admin']);
 require_once __DIR__ . "/../../config/conexion.php";
 require_once __DIR__ . "/../../modelos/lote_modelo.php";
 
-include "../layout/header.php";
-
-if (session_status() === PHP_SESSION_NONE) session_start();
-
 $id = (int)($_GET['id'] ?? 0);
 if ($id <= 0) {
   header("Location: /PULPERIA-CHEBS/vistas/productos/listar.php?err=id");
@@ -38,6 +34,8 @@ if ($img_db !== '') {
     ? $img_db
     : $base . ltrim($img_db, './');
 }
+
+include "../layout/header.php";
 ?>
 
 <div class="max-w-3xl mx-auto px-4 py-8">

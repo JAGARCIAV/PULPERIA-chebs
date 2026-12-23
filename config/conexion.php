@@ -12,6 +12,8 @@ if (!is_dir($_chebs_log_dir)) {
 ini_set('error_log', $_chebs_log_dir . '/php_errors.log');
 unset($_chebs_log_dir);
 
+require_once __DIR__ . '/sesion.php';
+
 // ✅ Zona horaria PHP (Bolivia)
 date_default_timezone_set('America/La_Paz');
 
@@ -19,34 +21,22 @@ date_default_timezone_set('America/La_Paz');
 $_db_cfg = __DIR__ . '/db_config.php';
 if (!file_exists($_db_cfg)) {
     error_log("CHEBS: db_config.php no encontrado en " . __DIR__);
-    $is_ajax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-               || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false);
-    if ($is_ajax) {
-        header('Content-Type: application/json');
-        http_response_code(503);
-        echo json_encode(["ok" => false, "msg" => "Error de configuración del servidor."]);
-    } else {
-        http_response_code(503);
-        echo "<h2>Configuración incompleta</h2><p>Copia <code>config/db_config.example.php</code> como <code>config/db_config.php</code> y completa tus credenciales.</p>";
-    }
+    if (peticion_de_js()) responder_json(503, "Error de configuración del servidor.");
+    http_response_code(503);
+    echo "<h2>Configuración incompleta</h2><p>Copia <code>config/db_config.example.php</code> como <code>config/db_config.php</code> y completa tus credenciales.</p>";
     exit;
 }
 require_once $_db_cfg;
 unset($_db_cfg);
 
-$conexion = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
-if ($conexion->connect_error) {
-    error_log("CHEBS: Error de conexión MySQLi — " . $conexion->connect_error);
-    $is_ajax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-               || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false);
-    if ($is_ajax) {
-        header('Content-Type: application/json');
-        http_response_code(503);
-        echo json_encode(["ok" => false, "msg" => "No se pudo conectar a la base de datos."]);
-    } else {
-        http_response_code(503);
-        echo "<h2>No se pudo conectar a la base de datos</h2><p>Verifica que MySQL esté activo y que las credenciales en <code>config/db_config.php</code> sean correctas.</p>";
-    }
+// Si MySQL está apagado o todavía arrancando, avisar en vez de dejar la página en blanco
+try {
+    $conexion = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
+} catch (mysqli_sql_exception $e) {
+    error_log("CHEBS: Error de conexión MySQLi — " . $e->getMessage());
+    if (peticion_de_js()) responder_json(503, "La base de datos todavía no responde. Espera unos segundos e intenta de nuevo.");
+    http_response_code(503);
+    include __DIR__ . '/../vistas/layout/sin_base.php';
     exit;
 }
 
@@ -58,7 +48,6 @@ $conexion->set_charset("utf8mb4");
 $conexion->query("SET time_zone = '-04:00'");
 
 // --- Red de seguridad V2 (Pre-flight check) ---
-if (session_status() === PHP_SESSION_NONE) session_start();
 
 if (empty($_SESSION['db_v2_ready'])) {
     // Buscamos ambas columnas en una sola consulta
@@ -67,19 +56,8 @@ if (empty($_SESSION['db_v2_ready'])) {
     if ($check && $check->num_rows === 2) {
         $_SESSION['db_v2_ready'] = true; // Cacheamos el éxito en la sesión
     } else {
-        // Detectar si es una petición AJAX o una página normal
-        $is_ajax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest') 
-                   || (isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false)
-                   || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false);
-
-        if ($is_ajax) {
-            header('Content-Type: application/json');
-            http_response_code(503);
-            echo json_encode(["ok" => false, "msg" => "Actualización de base de datos requerida (V2)."]);
-        } else {
-            // Mostrar vista de error limpia
-            include __DIR__ . '/../vistas/layout/error_db.php';
-        }
+        if (peticion_de_js()) responder_json(503, "Actualización de base de datos requerida (V2).");
+        include __DIR__ . '/../vistas/layout/error_db.php'; // vista de error limpia
         exit;
     }
 }

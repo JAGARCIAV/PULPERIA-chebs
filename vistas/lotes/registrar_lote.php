@@ -289,8 +289,12 @@ if (isset($_GET['producto_id'])) {
 
             var spanNom = document.createElement('span');
             var safe = termino.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            spanNom.innerHTML = r.nombre.replace(new RegExp(safe, 'ig'), function (m) {
-                return '<strong class="text-chebs-green">' + m + '</strong>';
+            // Partes impares = lo que coincide; textContent evita que un nombre se lea como codigo
+            r.nombre.split(new RegExp('(' + safe + ')', 'ig')).forEach(function (p, i) {
+                var s = document.createElement(i % 2 ? 'strong' : 'span');
+                if (i % 2) s.className = 'text-chebs-green';
+                s.textContent = p;
+                spanNom.appendChild(s);
             });
 
             var badge = document.createElement('span');

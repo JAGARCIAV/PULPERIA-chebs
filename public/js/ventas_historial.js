@@ -17,7 +17,11 @@ function cerrarModalGeneral() {
 
 function verDetalleVenta(idVenta) {
   fetch("../../controladores/venta_detalle_ajax.php?id=" + idVenta)
-    .then(res => res.text())
+    .then(res => {
+      if (res.status === 401) { location.reload(); return new Promise(() => {}); } // sesión vencida: lleva al ingreso
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    })
     .then(html => abrirModalGeneral(html))
     .catch(err => {
       console.error(err);

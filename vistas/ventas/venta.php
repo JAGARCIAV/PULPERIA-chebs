@@ -983,7 +983,19 @@ if ($turnoAbierto) {
   </div>
 </div>
 
-<!-- MODAL: SELECCION DE PRESENTACION (barcode) -->
+<!-- MODAL: COMO VENDER (unidad, cajetilla...) Y CUANTOS. Se abre al escanear o al elegir de la lista -->
+<style>
+  /* Medidas propias del modal: varias no están en dist/output.css */
+  #modalPresentacion > div:first-child{background:rgba(0,0,0,.6)}
+  #modalPresentacion .rounded-3xl{width:360px;max-width:90vw}
+  #modalPresentacion .rounded-3xl > div:first-child{padding:24px 24px 20px}
+  #modalPresentacion .rounded-3xl > div:first-child > span{margin-bottom:12px}
+  #modal_pres_subtitulo{margin-top:6px}
+  #modal_pres_lista button{padding:14px 16px;margin-top:8px;cursor:pointer}
+  #modal_pres_lista button:first-child{margin-top:0}
+  #modal_pres_lista button:disabled{cursor:not-allowed}
+  #modalPresentacion kbd{margin-right:6px}
+</style>
 <div id="modalPresentacion" class="chebs-hidden fixed inset-0 z-[9999]">
   <div class="absolute inset-0 bg-black/60" style="backdrop-filter:blur(3px);" onclick="cerrarModalPresentacion()"></div>
   <div class="absolute inset-0 flex items-center justify-center p-4">
@@ -994,11 +1006,11 @@ if ($turnoAbierto) {
       <div class="px-6 pt-6 pb-5 border-b border-chebs-line" style="background:linear-gradient(160deg,#eef5e7 0%,#fff 100%);">
         <span class="inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-black tracking-widest uppercase mb-3"
               style="background:rgba(78,122,43,0.10);border-color:rgba(78,122,43,0.22);color:#4e7a2b;">
-          Presentacion
+          Presentación
         </span>
         <h3 class="text-xl font-black text-chebs-black leading-tight" id="modal_pres_nombre"
             style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">Producto</h3>
-        <p class="text-xs text-gray-500 mt-1.5 font-semibold" id="modal_pres_subtitulo">Selecciona como vender este producto</p>
+        <p class="text-xs text-gray-500 mt-1.5 font-semibold" id="modal_pres_subtitulo">Selecciona cómo vender este producto</p>
       </div>
 
       <!-- STEP 1: Lista de opciones -->
@@ -1031,10 +1043,10 @@ if ($turnoAbierto) {
         </div>
       </div>
 
-      <!-- STEP 2: Selector de cantidad (solo para Unidad) -->
+      <!-- STEP 2: Selector de cantidad -->
       <div id="modal_pres_step2" class="chebs-hidden">
         <div class="px-5 py-6">
-          <p class="text-xs text-gray-500 text-center font-semibold mb-5">¿Cuántas unidades?</p>
+          <p id="mp_cant_pregunta" class="text-base text-chebs-black text-center font-bold" style="margin-bottom:20px;">¿Cuántas unidades?</p>
           <div class="flex items-center justify-center gap-5">
             <button id="mp_cant_dec" type="button"
                     style="width:56px;height:56px;border-radius:16px;border:2px solid #e5e7eb;background:#fff;font-size:28px;font-weight:900;color:#374151;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;line-height:1;">
@@ -1049,11 +1061,16 @@ if ($turnoAbierto) {
               +
             </button>
           </div>
+          <p class="text-center mt-5 text-xl font-black text-chebs-black tabular-nums" id="mp_total"></p>
+          <p class="text-center text-sm font-semibold text-gray-500" id="mp_nota" style="min-height:20px;"></p>
         </div>
         <div class="px-5 pb-5">
           <button id="mp_cant_ok" type="button"
                   style="width:100%;padding:14px 0;border-radius:16px;background:#4e7a2b;color:#fff;font-size:16px;font-weight:900;border:none;cursor:pointer;letter-spacing:0.01em;">
             Agregar al carrito
+          </button>
+          <button id="mp_volver" type="button" class="w-full mt-2 py-2 text-sm font-bold text-gray-600 hover:underline" style="cursor:pointer;">
+            Cambiar presentación
           </button>
         </div>
         <div class="px-5 py-3 border-t border-chebs-line" style="background:#f9fafb;">
@@ -1091,7 +1108,7 @@ function cerrarModal(id){
 // ESC para cerrar
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    ['modalAbrirTurno','modalCerrarTurno','modalRetiro','modalConfirmacion','modalPresentacion'].forEach(id=>{
+    ['modalAbrirTurno','modalCerrarTurno','modalRetiro','modalConfirmacion'].forEach(id=>{
       const el = document.getElementById(id);
       if (el && !el.classList.contains('chebs-hidden')) el.classList.add('chebs-hidden');
     });
@@ -1267,6 +1284,18 @@ const autoEmpty= document.getElementById('auto_empty');
 // Variables de estado del autocomplete AJAX
 let autoIndex = -1;
 let autoItems = [];
+let searchTimer;
+let busquedaN = 0; // si llega tarde la respuesta de una búsqueda vieja, no se muestra
+
+const escTxt = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// Datos del servidor. Si la sesión venció, avisa (venta.js) y corta.
+async function leerJSON(res){
+  if (res.status === 401) { window.sesionVencida(); throw new Error('sesion'); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.msg || 'No se pudo consultar. Intenta de nuevo.');
+  return data;
+}
 
 function abrirAuto(){ autoBox.classList.remove('hidden'); }
 function cerrarAuto(){ autoBox.classList.add('hidden'); autoIndex = -1; }
@@ -1283,21 +1312,20 @@ function renderAuto(){
 
   const q = inputProducto.value.trim();
   const safe = q.length ? q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-  const re = safe ? new RegExp(safe, 'ig') : null;
+  const re = safe ? new RegExp(`(${safe})`, 'ig') : null;
 
   autoItems.forEach((it, idx) => {
     const card = document.createElement('div');
 
     card.className = "chebs-auto-card" + (idx === autoIndex ? " is-active" : "");
 
-    let tituloHtml = it.label;
-    if (re) {
-      tituloHtml = it.label.replace(re, (m)=>`<span style="font-weight:900;color:#850547">${m}</span>`);
-    }
+    // Al partir por lo buscado, las partes impares son las que coinciden
+    const tituloHtml = (re ? it.label.split(re) : [it.label])
+      .map((p, i) => i % 2 ? `<span style="font-weight:900;color:#850547">${escTxt(p)}</span>` : escTxt(p)).join('');
 
     const img = (it.imagen || '').trim();
     const imgHtml = img
-      ? `<img src="${img}" alt="" loading="lazy">`
+      ? `<img src="${escTxt(img)}" alt="" loading="lazy">`
       : `<div style="font-size:40px;opacity:.6">🧃</div>`;
 
     const precioCard = it.precio_unidad > 0
@@ -1349,10 +1377,20 @@ async function seleccionarItem(idx){
   const it = autoItems[idx];
   if(!it) return;
 
+  clearTimeout(searchTimer);
+  busquedaN++;
   inputProducto.value = it.label;
   hiddenId.value = it.id;
   hiddenId.dataset.img = it.imagen; // ✅ Persistencia para el carrito
   cerrarAuto();
+
+  // Se vende por unidad o por cajetilla/paquete: preguntar, igual que al escanear
+  if (it.presentaciones.length > 0) {
+    stockInfo.classList.remove('stock-zero');
+    stockInfo.textContent = 'Stock disponible: ' + it.stock_total;
+    abrirModalPresentacion(it);
+    return;
+  }
 
   try{
     const s = await fetch(`${"/PULPERIA-CHEBS"}/controladores/stock_fetch.php`, {
@@ -1360,9 +1398,9 @@ async function seleccionarItem(idx){
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify({ producto_id: parseInt(it.id) })
     });
-    const txt = await s.text();
-    const js = JSON.parse(txt);
-    if(js.error){
+    const js = await leerJSON(s);
+    if (hiddenId.value !== String(it.id)) return; // ya se eligió o agregó otra cosa
+    if(!js.ok){
       stockInfo.textContent = "Stock: error";
     } else {
       const st = parseInt(js.stock);
@@ -1388,18 +1426,27 @@ async function seleccionarItem(idx){
 
 // Filtrado vía AJAX habilitado
 
-let searchTimer;
 inputProducto.addEventListener('input', () => {
   hiddenId.value = '';
   stockInfo.textContent = '';
 
   clearTimeout(searchTimer);
+  const mia = ++busquedaN;
   const q = inputProducto.value.trim();
   if (q.length < 2) { cerrarAuto(); return; }
 
   searchTimer = setTimeout(async () => {
-    const res = await fetch(`../../controladores/producto_buscador_ajax.php?q=${encodeURIComponent(q)}`);
-    autoItems = await res.json();
+    let items;
+    try {
+      items = await leerJSON(await fetch(`../../controladores/producto_buscador_ajax.php?q=${encodeURIComponent(q)}`));
+    } catch (err) {
+      if (mia !== busquedaN || err.message === 'sesion') return;
+      cerrarAuto();
+      mostrarToastBarcode(err instanceof TypeError ? 'No se pudo conectar con el sistema. Espera unos segundos e intenta de nuevo.' : err.message, 'error');
+      return;
+    }
+    if (mia !== busquedaN) return;
+    autoItems = items;
     autoIndex = autoItems.length ? 0 : -1;
     abrirAuto();
     renderAuto();
@@ -1433,11 +1480,14 @@ function mostrarToastBarcode(msg, tipo) {
 async function buscarPorBarcode(codigo) {
   if (barcodeEnProceso) return;
   barcodeEnProceso = true;
+  clearTimeout(searchTimer);
+  busquedaN++;
+  cerrarAuto();
   try {
     const res = await fetch(
       '/PULPERIA-CHEBS/controladores/producto_buscar_venta_ajax.php?q=' + encodeURIComponent(codigo)
     );
-    const data = await res.json();
+    const data = await leerJSON(res);
 
     if (data.modo === 'barcode') {
       const it = data.resultado;
@@ -1475,7 +1525,7 @@ async function buscarPorBarcode(codigo) {
 }
 
 // =========================================================================
-// MODAL DE PRESENTACIONES (barcode con packs)
+// MODAL DE PRESENTACIONES (al escanear o al elegir de la lista)
 // =========================================================================
 
 var _mpIT       = null;
@@ -1484,26 +1534,36 @@ var _mpIdx      = 0;
 var _mpStep     = 1;
 var _mpCantidad = 1;
 var _mpTyping   = false;
+var _mpDigitos  = []; // hora de cada número tecleado, para reconocer un escaneo
 
 function abrirModalPresentacion(it) {
-  _mpIT  = it;
-  _mpIdx = 0;
+  // Lo que ya está en el carrito también ocupa stock
+  var libre = it.stock_total - window.unidadesEnCarrito(it.id);
+  if (libre <= 0) {
+    mostrarToastBarcode('Ya agregaste todo el stock de ' + it.label, 'error');
+    cerrarModalPresentacion();
+    return;
+  }
+
+  _mpIT       = it;
+  _mpStep     = 1;
+  _mpTyping   = false;
+  _mpDigitos  = [];
+  _mpCantidad = parseInt(document.getElementById('cantidad').value, 10) || 1;
 
   document.getElementById('modal_pres_nombre').textContent = it.label;
 
-  _mpOps = [{ nombre: 'Unidad', unidades: 1, precio: it.precio_unidad }];
+  _mpOps = [];
+  if (it.precio_unidad > 0) _mpOps.push({ id: null, nombre: 'Unidad', unidades: 1, precio: it.precio_unidad });
   it.presentaciones.forEach(function(p) {
-    _mpOps.push({ nombre: p.nombre, unidades: p.unidades, precio: p.precio_venta });
+    _mpOps.push({ id: p.id, nombre: p.nombre, unidades: p.unidades, precio: p.precio_venta });
   });
+  _mpOps.forEach(function(op) { op.max = Math.min(Math.floor(libre / op.unidades), 999); });
+  _mpIdx = Math.max(_mpOps.findIndex(function(op) { return op.max > 0; }), 0);
 
-  _renderModalPres();
+  // Mueve el foco al modal: evita que activeElement siga en producto_nombre
+  _volverStep1();
   abrirModal('modalPresentacion');
-
-  // Mover foco al primer boton — evita que activeElement siga en producto_nombre
-  setTimeout(function() {
-    var first = document.querySelector('#modal_pres_lista button');
-    if (first) first.focus();
-  }, 30);
 }
 
 function _renderModalPres() {
@@ -1516,12 +1576,13 @@ function _renderModalPres() {
     var isActive = (idx === _mpIdx);
     // Activo: fondo verde solido, texto blanco, sombra
     // Inactivo: borde fino, hover rosa
+    btn.disabled = op.max < 1;
     if (isActive) {
       btn.className = 'w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl border-2 text-left transition-all';
       btn.style.cssText = 'border-color:#4e7a2b;background:#4e7a2b;color:#fff;box-shadow:0 4px 14px rgba(78,122,43,0.40);';
     } else {
       btn.className = 'w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl border-2 text-left transition-all hover:border-pink-300 hover:bg-pink-50';
-      btn.style.cssText = 'border-color:#e5e7eb;background:#fff;color:#1f2937;';
+      btn.style.cssText = 'border-color:#e5e7eb;background:#fff;color:#1f2937;' + (btn.disabled ? 'opacity:.5;' : '');
     }
 
     // Badge de numero: activo = blanco/verde, inactivo = gris
@@ -1543,7 +1604,8 @@ function _renderModalPres() {
 
     btn.innerHTML = numTag
       + '<span style="flex:1;font-size:15px;font-weight:700;line-height:1.25;text-align:left;">'
-      + op.nombre + unidadesTag
+      + op.nombre.replace(/&/g, '&amp;').replace(/</g, '&lt;') + unidadesTag
+      + (btn.disabled ? '<span style="display:block;font-size:12px;">No alcanza el stock</span>' : '')
       + '</span>'
       + priceTag;
     btn.addEventListener('mousedown', function(e) {
@@ -1556,52 +1618,55 @@ function _renderModalPres() {
 
 function _confirmarModalPres(idx) {
   var op = _mpOps[idx];
-  if (!op) return;
-  if (op.unidades === 1) {
-    // Unidad suelta: ir a step 2 para elegir cantidad
-    _mpIdx    = idx;
-    _mpStep   = 2;
-    _mpCantidad = 1;
-    _mpTyping   = false;
-    _actualizarDisplayCantidad();
-    document.getElementById('modal_pres_step1').classList.add('chebs-hidden');
-    document.getElementById('modal_pres_step2').classList.remove('chebs-hidden');
-    var sub = document.getElementById('modal_pres_subtitulo');
-    if (sub) sub.textContent = 'Selecciona la cantidad de unidades';
-    setTimeout(function() {
-      var incBtn = document.getElementById('mp_cant_inc');
-      if (incBtn) incBtn.focus();
-    }, 30);
-    return;
-  }
-  // Pack/presentación: agregar directamente con las unidades del pack
-  var cantEl = document.getElementById('cantidad');
-  if (cantEl) cantEl.value = op.unidades;
-  cerrarModal('modalPresentacion');
-  _mpIT  = null;
-  _mpOps = [];
-  if (typeof agregarDesdeFormulario === 'function') {
-    agregarDesdeFormulario();
-  }
+  if (!op || op.max < 1) return;
+  _mpIdx      = idx;
+  _mpStep     = 2;
+  _mpTyping   = false;
+  document.getElementById('modal_pres_step1').classList.add('chebs-hidden');
+  document.getElementById('modal_pres_step2').classList.remove('chebs-hidden');
+  document.getElementById('modal_pres_subtitulo').textContent =
+    op.id ? op.nombre + ' de ' + op.unidades + ' unidades' : 'Por unidad';
+  document.getElementById('mp_cant_pregunta').textContent =
+    op.id ? '¿Cuántos paquetes o cajetillas?' : '¿Cuántas unidades?';
+  _ponerCantidad(_mpCantidad);
+  setTimeout(function() { document.getElementById('mp_cant_inc').focus(); }, 30);
 }
 
-function _actualizarDisplayCantidad() {
-  var el = document.getElementById('mp_cant_display');
-  if (el) el.textContent = String(_mpCantidad);
+// Deja la cantidad entre 1 y lo que alcanza el stock, y muestra cuánto se cobra
+function _ponerCantidad(n) {
+  var op = _mpOps[_mpIdx];
+  _mpCantidad = Math.max(1, Math.min(n, op.max));
+  document.getElementById('mp_cant_display').textContent = String(_mpCantidad);
+
+  var total = _mpCantidad * op.precio, nota = '';
+  if (op.id) {
+    nota = (_mpCantidad * op.unidades) + ' unidades en total';
+  } else {
+    // Si las unidades completan una cajetilla, se cobra al precio de cajetilla
+    var r = window.desglosarUnidades({ nombre: '', precio_unidad: op.precio, presentaciones: _mpIT.presentaciones.slice() }, _mpCantidad);
+    if (r.items) {
+      total = r.items.reduce(function(s, x) { return s + x.cantidad * x.precio; }, 0);
+      if (r.items.some(function(x) { return x.tipo === 'paquete'; })) {
+        nota = 'Se cobra como ' + r.items.map(function(x) {
+          return x.cantidad + ' ' + (x.tipo === 'paquete' ? x.nombre.replace(/^ - /, '') : 'por unidad');
+        }).join(' + ');
+      }
+    }
+  }
+  if (n > op.max) nota = 'Solo alcanza para ' + op.max;
+  document.getElementById('mp_total').textContent = 'Bs ' + total.toFixed(2);
+  document.getElementById('mp_nota').textContent  = nota;
 }
 
 function _confirmarStep2() {
-  if (_mpCantidad < 1) _mpCantidad = 1;
-  var cantEl = document.getElementById('cantidad');
-  if (cantEl) cantEl.value = _mpCantidad;
+  var op = _mpOps[_mpIdx];
+  document.getElementById('cantidad').value = _mpCantidad;
   cerrarModal('modalPresentacion');
   _mpStep   = 1;
   _mpTyping = false;
   _mpIT     = null;
   _mpOps    = [];
-  if (typeof agregarDesdeFormulario === 'function') {
-    agregarDesdeFormulario();
-  }
+  agregarDesdeFormulario(op.id);
 }
 
 function _volverStep1() {
@@ -1610,7 +1675,7 @@ function _volverStep1() {
   document.getElementById('modal_pres_step1').classList.remove('chebs-hidden');
   document.getElementById('modal_pres_step2').classList.add('chebs-hidden');
   var sub = document.getElementById('modal_pres_subtitulo');
-  if (sub) sub.textContent = 'Selecciona como vender este producto';
+  if (sub) sub.textContent = 'Selecciona cómo vender este producto';
   _renderModalPres();
   setTimeout(function() {
     var btns = document.querySelectorAll('#modal_pres_lista button');
@@ -1631,7 +1696,7 @@ function cerrarModalPresentacion() {
   if (s1) s1.classList.remove('chebs-hidden');
   if (s2) s2.classList.add('chebs-hidden');
   var sub = document.getElementById('modal_pres_subtitulo');
-  if (sub) sub.textContent = 'Selecciona como vender este producto';
+  if (sub) sub.textContent = 'Selecciona cómo vender este producto';
   inputProducto.value = '';
   hiddenId.value = '';
   var cantEl = document.getElementById('cantidad');
@@ -1645,10 +1710,26 @@ document.addEventListener('keydown', function(e) {
   var modal = document.getElementById('modalPresentacion');
   if (!modal || modal.classList.contains('chebs-hidden')) return;
 
+  // Si se escanea otro producto con el modal abierto, su código no debe
+  // entrar como cantidad: 6 números seguidos en menos de medio segundo.
+  if (/^\d$/.test(e.key)) _mpDigitos.push(Date.now());
+  if (e.key === 'Enter') {
+    var ult = _mpDigitos.slice(-6);
+    _mpDigitos = [];
+    if (ult.length === 6 && Date.now() - ult[0] < 500) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      _mpCantidad = 1;
+      _volverStep1();
+      document.getElementById('modal_pres_subtitulo').textContent = 'Termina este producto antes de escanear otro';
+      return;
+    }
+  }
+
   // ---- STEP 2: selector de cantidad ----
   if (_mpStep === 2) {
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopImmediatePropagation();
+      _mpCantidad = 1;
       _volverStep1();
       return;
     }
@@ -1661,39 +1742,34 @@ document.addEventListener('keydown', function(e) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (_mpTyping) {
         var s = String(_mpCantidad);
-        _mpCantidad = s.length > 1 ? parseInt(s.slice(0, -1), 10) : 1;
-        if (_mpCantidad === 1 && s.length <= 1) _mpTyping = false;
+        if (s.length <= 1) _mpTyping = false;
+        _ponerCantidad(s.length > 1 ? parseInt(s.slice(0, -1), 10) : 1);
       } else {
-        _mpCantidad = 1;
+        _ponerCantidad(1);
       }
-      _actualizarDisplayCantidad();
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
-      _mpCantidad = Math.min(_mpCantidad + 1, 999);
       _mpTyping = false;
-      _actualizarDisplayCantidad();
+      _ponerCantidad(_mpCantidad + 1);
       return;
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
-      _mpCantidad = Math.max(_mpCantidad - 1, 1);
       _mpTyping = false;
-      _actualizarDisplayCantidad();
+      _ponerCantidad(_mpCantidad - 1);
       return;
     }
     var d = parseInt(e.key, 10);
     if (!isNaN(d)) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!_mpTyping) {
-        _mpCantidad = d === 0 ? 1 : d;
         if (d !== 0) _mpTyping = true;
+        _ponerCantidad(d);
       } else {
-        var next = parseInt(String(_mpCantidad) + String(d), 10);
-        if (next <= 999) _mpCantidad = next;
+        _ponerCantidad(parseInt(String(_mpCantidad) + String(d), 10));
       }
-      _actualizarDisplayCantidad();
       return;
     }
     return;
@@ -1709,7 +1785,7 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'ArrowDown') {
     e.preventDefault();
     e.stopImmediatePropagation();
-    _mpIdx = Math.min(_mpIdx + 1, _mpOps.length - 1);
+    for (var s = _mpIdx + 1; s < _mpOps.length; s++) if (_mpOps[s].max > 0) { _mpIdx = s; break; }
     _renderModalPres();
     var btns = document.querySelectorAll('#modal_pres_lista button');
     if (btns[_mpIdx]) btns[_mpIdx].focus();
@@ -1718,7 +1794,7 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'ArrowUp') {
     e.preventDefault();
     e.stopImmediatePropagation();
-    _mpIdx = Math.max(_mpIdx - 1, 0);
+    for (var a = _mpIdx - 1; a >= 0; a--) if (_mpOps[a].max > 0) { _mpIdx = a; break; }
     _renderModalPres();
     var btns = document.querySelectorAll('#modal_pres_lista button');
     if (btns[_mpIdx]) btns[_mpIdx].focus();
@@ -1741,16 +1817,15 @@ document.addEventListener('keydown', function(e) {
 // Botones del step 2
 document.getElementById('mp_cant_dec').addEventListener('mousedown', function(e) {
   e.preventDefault();
-  _mpCantidad = Math.max(_mpCantidad - 1, 1);
   _mpTyping = false;
-  _actualizarDisplayCantidad();
+  _ponerCantidad(_mpCantidad - 1);
 });
 document.getElementById('mp_cant_inc').addEventListener('mousedown', function(e) {
   e.preventDefault();
-  _mpCantidad = Math.min(_mpCantidad + 1, 999);
   _mpTyping = false;
-  _actualizarDisplayCantidad();
+  _ponerCantidad(_mpCantidad + 1);
 });
+document.getElementById('mp_volver').addEventListener('click', function() { _mpCantidad = 1; _volverStep1(); });
 document.getElementById('mp_cant_ok').addEventListener('mousedown', function(e) {
   e.preventDefault();
   _confirmarStep2();
@@ -1763,7 +1838,19 @@ inputProducto.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Dropdown abierto: navegacion normal (sin cambios respecto al original)
+  // Enter con un código de barras (6-50 dígitos): va antes que la lista, por si el lector
+  // es lento y la lista ya se abrió. Si se bajó con las flechas, manda lo elegido.
+  if (e.key === 'Enter' && (autoBox.classList.contains('hidden') || autoIndex <= 0)) {
+    const val = inputProducto.value.trim();
+    if (/^\d{6,50}$/.test(val)) {
+      e.preventDefault();
+      e.stopPropagation();
+      buscarPorBarcode(val);
+      return;
+    }
+  }
+
+  // Dropdown abierto: navegacion normal
   if (!autoBox.classList.contains('hidden')) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -1779,19 +1866,9 @@ inputProducto.addEventListener('keydown', (e) => {
     }
     if (e.key === 'Enter' && autoIndex >= 0 && autoItems[autoIndex]) {
       e.preventDefault();
+      // Con presentaciones se abre el modal; que este Enter no agregue ya el producto
+      if (autoItems[autoIndex].presentaciones.length > 0) e.stopPropagation();
       seleccionarItem(autoIndex);
-    }
-    return;
-  }
-
-  // Dropdown cerrado + Enter: detectar barcode (digitos, longitud 6-50)
-  if (e.key === 'Enter') {
-    const val = inputProducto.value.trim();
-    if (/^\d{6,50}$/.test(val)) {
-      e.preventDefault();
-      e.stopPropagation();
-      clearTimeout(searchTimer);
-      buscarPorBarcode(val);
     }
   }
 });

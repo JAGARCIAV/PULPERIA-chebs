@@ -43,9 +43,6 @@ $costo_unidad = ($costo_unidad_raw === '' ? null : (float)$costo_unidad_raw);
 $barcode_raw = trim($_POST['barcode'] ?? '');
 $barcode = ($barcode_raw !== '' ? $barcode_raw : null);
 
-// ✅ imagen actual desde el form (hidden)
-$imagenActual = trim((string)($_POST['imagen_actual'] ?? ''));
-
 if ($id <= 0 || $nombre === '' || $precio_unidad <= 0) {
     header('Location: ../vistas/productos/editar.php?id=' . $id . '&error=datos_invalidos');
     exit;
@@ -184,63 +181,12 @@ try {
     eliminarPresentacionesProducto($conexion, $id);
     guardarPresentacionesProducto($conexion, $id, $pres_nombres, $pres_unidades, $pres_precios, $pres_costos);
 
-    /* =========================================================
-       ✅ SUBIR IMAGEN (OPCIONAL) Y GUARDAR EN BD
-       ========================================================= */
-
-    $nuevaImagenPath = null;
-
-    if (isset($_FILES['imagen']) && is_array($_FILES['imagen']) && ($_FILES['imagen']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-
-        if (($_FILES['imagen']['error'] ?? UPLOAD_ERR_OK) === UPLOAD_ERR_OK) {
-
-            $tmp  = $_FILES['imagen']['tmp_name'] ?? '';
-            $name = $_FILES['imagen']['name'] ?? '';
-            $size = (int)($_FILES['imagen']['size'] ?? 0);
-
-            // limite opcional: 5MB
-            if ($size <= 5 * 1024 * 1024) {
-
-                $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-                $permitidas = ['jpg','jpeg','png','webp'];
-
-                if (in_array($ext, $permitidas, true)) {
-
-                    $dir = __DIR__ . '/../uploads/productos/';
-                    if (!is_dir($dir)) {
-                        @mkdir($dir, 0777, true);
-                    }
-
-                    $nuevoNombre = 'prod_' . (int)$id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                    $destino = $dir . $nuevoNombre;
-
-                    if (is_uploaded_file($tmp) && move_uploaded_file($tmp, $destino)) {
-                        $nuevaImagenPath = 'uploads/productos/' . $nuevoNombre;
-
-                        // Update en BD
-                        $stmt = $conexion->prepare('UPDATE productos SET imagen = ? WHERE id = ?');
-                        if ($stmt) {
-                            $stmt->bind_param('si', $nuevaImagenPath, $id);
-                            $stmt->execute();
-                            $stmt->close();
-                        }
-
-                        // borrar la anterior si era local
-                        if ($imagenActual !== '' && strpos($imagenActual, 'uploads/productos/') === 0) {
-                            $old = __DIR__ . '/../' . $imagenActual;
-                            if (is_file($old)) {
-                                @unlink($old);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     $conexion->commit();
 
-    header('Location: ../vistas/productos/editar.php?id=' . $id . '&ok=1');
+    // La foto va aparte: si falla, el producto igual queda guardado
+    $foto = guardarImagenProducto($conexion, $id, $_FILES['imagen'] ?? null);
+
+    header('Location: ../vistas/productos/editar.php?id=' . $id . '&ok=1' . ($foto ? '&foto=' . $foto : ''));
     exit;
 
 } catch (Throwable $e) {

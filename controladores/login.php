@@ -1,16 +1,10 @@
 <?php
-// ✅ Endurecer cookie de sesión (antes de session_start en conexion.php y de session_regenerate_id)
-ini_set('session.cookie_httponly', '1');
-ini_set('session.cookie_samesite', 'Strict');
-
 require_once __DIR__ . "/../config/conexion.php";
-
-if (session_status() === PHP_SESSION_NONE) session_start();
 
 require_once __DIR__ . "/../config/auth.php"; // necesario para validate_csrf_token()
 
 if (!validate_csrf_token($_POST['csrf_token'] ?? '')) {
-    header("Location: /PULPERIA-CHEBS/vistas/login.php?err=1");
+    header("Location: /PULPERIA-CHEBS/vistas/login.php?err=pagina_vencida");
     exit;
 }
 

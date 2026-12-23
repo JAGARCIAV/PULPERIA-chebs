@@ -4,13 +4,7 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 
-// ✅ Endurecer cookie de sesión (debe ir antes de session_start)
-ini_set('session.cookie_httponly', '1');
-ini_set('session.cookie_samesite', 'Strict');
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once __DIR__ . '/sesion.php';
 
 // --- Lógica de Timeout (Fase 2C.1) ---
 $timeout_segundos = 1800; // 30 minutos
@@ -20,6 +14,7 @@ if (isset($_SESSION['user'])) {
         // Sesión expirada
         session_unset();
         session_destroy();
+        if (peticion_de_js()) responder_json(401, 'Tu sesión se cerró por inactividad.');
         header("Location: /PULPERIA-CHEBS/vistas/login.php?err=sesion_expirada");
         exit;
     }
@@ -28,6 +23,7 @@ if (isset($_SESSION['user'])) {
 
 function require_login() {
     if (empty($_SESSION['user'])) {
+        if (peticion_de_js()) responder_json(401, 'Tu sesión se cerró por inactividad.');
         header("Location: /PULPERIA-CHEBS/vistas/login.php");
         exit;
     }

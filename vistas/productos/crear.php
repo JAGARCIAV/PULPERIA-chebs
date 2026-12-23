@@ -143,6 +143,12 @@ document.addEventListener('keydown', (e)=>{
         <div class="p-4 mb-4 rounded-2xl bg-red-100 border border-red-300 text-red-800 font-bold">
           ⚠ El codigo de barras es demasiado largo (max 50 caracteres).
         </div>
+      <?php elseif(($_GET['error'] ?? '') !== ''): ?>
+        <div class="p-4 mb-4 rounded-2xl bg-red-100 border border-red-300 text-red-800 font-bold">
+          ⚠ No se guardó. Revisa que el nombre, el precio y los paquetes estén completos, e inténtalo de nuevo.
+        </div>
+      <?php elseif($txtFoto = textoErrorFoto($_GET['foto'] ?? '')): ?>
+        <div class="p-4 mb-4 rounded-2xl bg-red-100 border border-red-300 text-red-800 font-bold">⚠ <?= $txtFoto ?></div>
       <?php endif; ?>
 
       <div id="form_error" class="hidden p-4 mb-4 rounded-2xl bg-red-100 border border-red-300 text-red-800 font-bold"></div>

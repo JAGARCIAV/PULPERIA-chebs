@@ -139,6 +139,10 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
         </div>
       <?php } ?>
 
+      <?php if ($txtFoto = textoErrorFoto($_GET['foto'] ?? '')){ ?>
+        <div class="mt-4 rounded-2xl bg-red-100 border border-red-200 px-4 py-3 text-sm font-semibold text-red-700">⚠ <?= $txtFoto ?></div>
+      <?php } ?>
+
       <!-- ✅ Mensajes de error amigables -->
       <?php if(($_GET['error'] ?? '') === 'costo_mayor'){ ?>
         <div class="mt-4 rounded-2xl bg-red-100 border border-red-200 px-4 py-3 text-sm font-semibold text-red-700">
@@ -169,6 +173,10 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
       <?php } elseif(($_GET['error'] ?? '') === 'seguridad'){ ?>
         <div class="mt-4 rounded-2xl bg-red-100 border border-red-200 px-4 py-3 text-sm font-semibold text-red-700">
           ⚠ Token de seguridad invalido. Recarga la pagina e intenta de nuevo.
+        </div>
+      <?php } elseif(($_GET['error'] ?? '') !== ''){ ?>
+        <div class="mt-4 rounded-2xl bg-red-100 border border-red-200 px-4 py-3 text-sm font-semibold text-red-700">
+          ⚠ No se guardó. Revisa que el nombre, el precio y los paquetes estén completos.
         </div>
       <?php } ?>
     </div>
@@ -381,7 +389,6 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') cerrarDuplicado
               </span>
             </div>
 
-            <input type="hidden" name="imagen_actual" value="<?= htmlspecialchars($img_db) ?>">
 
             <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               <div>

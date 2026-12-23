@@ -185,55 +185,9 @@ try {
     /* =========================================================
        ✅ SUBIR IMAGEN (OPCIONAL) Y GUARDAR EN BD
        ========================================================= */
-    if (isset($_FILES['imagen']) && is_array($_FILES['imagen']) && ($_FILES['imagen']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+    $foto = guardarImagenProducto($conexion, (int)$id_nuevo, $_FILES['imagen'] ?? null);
 
-        if (($_FILES['imagen']['error'] ?? UPLOAD_ERR_OK) === UPLOAD_ERR_OK) {
-
-            $tmp  = $_FILES['imagen']['tmp_name'] ?? '';
-            $size = (int)($_FILES['imagen']['size'] ?? 0);
-
-            // Límite 5MB
-            if ($size > 0 && $size <= 5 * 1024 * 1024 && is_uploaded_file($tmp)) {
-
-                // ✅ Validar MIME real del binario (no confiar en nombre ni en $_FILES['type'])
-                $mime_map = [
-                    'image/jpeg' => 'jpg',
-                    'image/png'  => 'png',
-                    'image/webp' => 'webp',
-                ];
-
-                $finfo    = finfo_open(FILEINFO_MIME_TYPE);
-                $mime_real = finfo_file($finfo, $tmp);
-                finfo_close($finfo);
-
-                if ($mime_real !== false && isset($mime_map[$mime_real])) {
-
-                    // ✅ Extensión derivada del MIME validado, no del nombre original
-                    $ext = $mime_map[$mime_real];
-
-                    $dir = __DIR__ . '/../uploads/productos/';
-                    if (!is_dir($dir)) @mkdir($dir, 0755, true);
-
-                    $nuevoNombre = 'prod_' . (int)$id_nuevo . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                    $destino     = $dir . $nuevoNombre;
-
-                    if (move_uploaded_file($tmp, $destino)) {
-
-                        $imagenPath = 'uploads/productos/' . $nuevoNombre;
-
-                        $stmt = $conexion->prepare("UPDATE productos SET imagen = ? WHERE id = ?");
-                        if ($stmt) {
-                            $stmt->bind_param("si", $imagenPath, $id_nuevo);
-                            $stmt->execute();
-                            $stmt->close();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    header("Location: ../vistas/productos/crear.php?creado=1&id=" . (int)$id_nuevo);
+    header("Location: ../vistas/productos/crear.php?creado=1&id=" . (int)$id_nuevo . ($foto ? "&foto=$foto" : ""));
     exit;
 
 } catch (Throwable $e) {

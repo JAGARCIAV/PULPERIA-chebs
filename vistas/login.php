@@ -66,6 +66,12 @@ $seg_bloqueo = ($error === 'bloqueado') ? max(0, (int)($_GET['seg'] ?? 300)) : 0
                 : $seg_bloqueo . ' segundo(s)' ?>
             antes de intentar de nuevo.
           </div>
+        <?php elseif ($error === 'sesion_expirada' || $error === 'pagina_vencida'): ?>
+          <div class="mb-4 p-3 rounded-xl bg-orange-50 border border-orange-300 text-orange-800 text-sm font-semibold">
+            <?= $error === 'sesion_expirada'
+                ? 'Tu sesión se cerró por inactividad. Ingresa de nuevo.'
+                : 'Esta página estuvo abierta mucho tiempo. Ingresa de nuevo.' ?>
+          </div>
         <?php elseif ($error): ?>
           <div class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
             ❌ Usuario o contraseña incorrectos

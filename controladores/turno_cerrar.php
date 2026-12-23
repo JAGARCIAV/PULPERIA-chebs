@@ -18,16 +18,16 @@ $turnoObj = obtenerTurnoAbiertoHoy($conexion);
 $turnoId  = $turnoObj ? (int)$turnoObj['id'] : 0;
 
 if ($turnoId <= 0) {
-    header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php?err=no_turno");
+    header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php?turno_err=" . urlencode("No hay un turno abierto."));
     exit;
 }
 
-// lo que contó al cerrar (modal)
-$efectivoCierre = null;
-if (isset($_POST['efectivo_cierre'])) {
-    $efectivoCierre = (float)$_POST['efectivo_cierre'];
-    if ($efectivoCierre < 0) $efectivoCierre = 0;
+// lo que contó al cerrar (modal): sin ese dato no se cierra, el turno quedaría sin cuadrar
+if (!is_numeric($_POST['efectivo_cierre'] ?? '')) {
+    header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php?turno_err=" . urlencode("Escribe cuánto efectivo dejas en caja."));
+    exit;
 }
+$efectivoCierre = max(0, (float)$_POST['efectivo_cierre']);
 
 $res = cerrarTurno($conexion, $turnoId, $efectivoCierre);
 

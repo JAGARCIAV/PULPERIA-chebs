@@ -13,6 +13,49 @@ function normalizarCosto($valor) {
 /* =========================
    Categorías de producto (clave en BD => texto en pantalla)
    ========================= */
+/* Guarda la foto subida de un producto. Devuelve null si todo bien (o no se subió nada),
+   o el motivo por el que no se guardó: 'pesada', 'formato' o 'error'. */
+function guardarImagenProducto($conexion, $id, $archivo) {
+    $cod = is_array($archivo) ? ($archivo['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+    if ($cod === UPLOAD_ERR_NO_FILE) return null;
+    if ($cod === UPLOAD_ERR_INI_SIZE || $cod === UPLOAD_ERR_FORM_SIZE) return 'pesada';
+    if ($cod !== UPLOAD_ERR_OK || !is_uploaded_file($archivo['tmp_name'])) return 'error';
+    if ((int)$archivo['size'] > 5 * 1024 * 1024) return 'pesada';
+
+    // Tipo real del archivo; no confiar en su nombre
+    $tipos = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $ext = $tipos[(new finfo(FILEINFO_MIME_TYPE))->file($archivo['tmp_name'])] ?? null;
+    if ($ext === null) return 'formato';
+
+    $raiz = __DIR__ . '/../';
+    if (!is_dir($raiz . 'uploads/productos')) @mkdir($raiz . 'uploads/productos', 0755, true);
+    $ruta = 'uploads/productos/prod_' . (int)$id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (!move_uploaded_file($archivo['tmp_name'], $raiz . $ruta)) return 'error';
+
+    try {
+        $anterior = (string)(obtenerProductoPorId($conexion, $id)['imagen'] ?? '');
+        $stmt = $conexion->prepare("UPDATE productos SET imagen = ? WHERE id = ?");
+        $stmt->bind_param("si", $ruta, $id);
+        $stmt->execute();
+        $stmt->close();
+    } catch (Throwable $e) {
+        @unlink($raiz . $ruta);
+        return 'error';
+    }
+
+    // Borrar la foto anterior solo si está en la carpeta de fotos
+    if (preg_match('#^uploads/productos/[^/\\\\]+$#', $anterior) && is_file($raiz . $anterior)) @unlink($raiz . $anterior);
+    return null;
+}
+
+function textoErrorFoto($motivo) {
+    return [
+        'pesada'  => 'El producto se guardó, pero la foto no: pesa más de 5 MB.',
+        'formato' => 'El producto se guardó, pero la foto no: debe ser JPG, PNG o WebP.',
+        'error'   => 'El producto se guardó, pero la foto no se pudo subir. Inténtalo de nuevo.',
+    ][$motivo] ?? '';
+}
+
 function categoriasProducto() {
     return [
         'pulperia' => 'Pulpería',

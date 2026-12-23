@@ -221,8 +221,13 @@ function renderAuto(){
     const q = inputP.value.trim();
     if(q.length > 0){
       const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(safe, 'ig');
-      div.innerHTML = it.label.replace(re, (m)=>`<span class="font-black text-chebs-green">${m}</span>`);
+      // Partes impares = lo que coincide; textContent evita que un nombre se lea como código
+      it.label.split(new RegExp(`(${safe})`, 'ig')).forEach((p, i) => {
+        const s = document.createElement('span');
+        if (i % 2) s.className = 'font-black text-chebs-green';
+        s.textContent = p;
+        div.appendChild(s);
+      });
     } else {
       div.textContent = it.label;
     }

@@ -54,6 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $err = "Nombre y usuario son obligatorios.";
   } elseif (!in_array($rol, ['admin','empleado'], true)) {
     $err = "Rol inválido.";
+  } elseif ($id === (int)$_SESSION['user']['id'] && ($rol !== 'admin' || !$activo)) {
+    $err = "No puedes quitarte el rol de administrador ni desactivar tu propia cuenta.";
   } elseif (strlen($usuario) < 3) {
     $err = "El usuario debe tener al menos 3 caracteres.";
   } else {

@@ -54,10 +54,12 @@ while ($d = $detallesRes->fetch_assoc()) {
           Bs <?= number_format((float)$venta['total'], 2) ?>
         </p>
       </div>
+<?php if ($rol === 'admin'): ?>
       <a href="/PULPERIA-CHEBS/vistas/ventas/historial.php"
          class="text-sm font-bold underline text-gray-600 hover:text-gray-900">
         Ver historial
       </a>
+<?php endif; ?>
     </div>
 
     <div class="p-6">
@@ -86,10 +88,12 @@ while ($d = $detallesRes->fetch_assoc()) {
               Regresando a caja en <span id="countdown" class="font-black text-chebs-black">2</span>s...
             </p>
             <div class="flex gap-3">
+<?php if ($rol === 'admin'): ?>
               <a href="/PULPERIA-CHEBS/vistas/ventas/historial.php"
                  class="px-4 py-2 rounded-xl border border-chebs-line font-bold text-sm hover:bg-gray-100">
                 Ver historial
               </a>
+<?php endif; ?>
               <a href="/PULPERIA-CHEBS/vistas/ventas/venta.php"
                  class="px-5 py-2 rounded-xl bg-chebs-green text-white font-black text-sm hover:bg-chebs-greenDark">
                 Ir a caja
@@ -132,10 +136,12 @@ while ($d = $detallesRes->fetch_assoc()) {
                class="px-5 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark">
               Ir a caja
             </a>
+<?php if ($rol === 'admin'): ?>
             <a href="/PULPERIA-CHEBS/vistas/ventas/historial.php"
                class="px-5 py-3 rounded-2xl border border-chebs-line font-black hover:bg-gray-50">
               Ver historial
             </a>
+<?php endif; ?>
           </div>
         <?php endif; ?>
 
@@ -197,10 +203,12 @@ while ($d = $detallesRes->fetch_assoc()) {
              class="px-5 py-3 rounded-2xl bg-chebs-green text-white font-black hover:bg-chebs-greenDark">
             Ir a caja
           </a>
+<?php if ($rol === 'admin'): ?>
           <a href="/PULPERIA-CHEBS/vistas/ventas/historial.php"
              class="px-5 py-3 rounded-2xl border border-chebs-line font-black hover:bg-gray-50">
             Ver historial
           </a>
+<?php endif; ?>
         </div>
 
       <!-- ============================================================

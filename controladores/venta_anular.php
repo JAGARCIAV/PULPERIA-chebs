@@ -9,30 +9,33 @@ require_once __DIR__ . "/../modelos/lote_modelo.php";
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
+$rol = (string)($_SESSION['user']['rol'] ?? '');
+// El historial es solo del admin; el personal vuelve a su caja con el aviso
+$volver = "/PULPERIA-CHEBS/vistas/ventas/" . ($rol === 'admin' ? "historial.php?err=" : "venta.php?turno_err=");
+
 if (($_SERVER["REQUEST_METHOD"] ?? "") !== "POST") {
-    header("Location: /PULPERIA-CHEBS/vistas/ventas/historial.php");
+    header("Location: /PULPERIA-CHEBS/vistas/ventas/venta.php");
     exit;
 }
 
 // ✅ CSRF
 if (!validate_csrf_token($_POST['csrf_token'] ?? '')) {
     http_response_code(403);
-    header("Location: /PULPERIA-CHEBS/vistas/ventas/historial.php?err=" . urlencode("Error de seguridad. Recarga la página."));
+    header("Location: " . $volver . urlencode("Error de seguridad. Recarga la página."));
     exit;
 }
 
 $userId = (int)($_SESSION['user']['id'] ?? 0);
-$rol    = (string)($_SESSION['user']['rol'] ?? '');
 
 $venta_id = isset($_POST["venta_id"]) ? (int)$_POST["venta_id"] : 0;
 if ($venta_id <= 0) {
-    header("Location: /PULPERIA-CHEBS/vistas/ventas/historial.php?err=" . urlencode("ID inválido"));
+    header("Location: " . $volver . urlencode("ID inválido"));
     exit;
 }
 
 $venta = obtenerVentaPorId($conexion, $venta_id);
 if (!$venta) {
-    header("Location: /PULPERIA-CHEBS/vistas/ventas/historial.php?err=" . urlencode("Venta no existe"));
+    header("Location: " . $volver . urlencode("Venta no existe"));
     exit;
 }
 

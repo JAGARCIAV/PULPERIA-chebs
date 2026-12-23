@@ -1,4 +1,6 @@
 <?php
+require_once "../../config/auth.php";
+require_role(['admin']);
 require_once "../../config/conexion.php";
 require_once "../../modelos/venta_modelo.php";
 include "../layout/header.php";
