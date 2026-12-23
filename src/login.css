@@ -1,0 +1,19 @@
+/* Estilos SOLO del login, para que funcione sin internet.
+   Se genera con: npm run build:login  ->  dist/login.css */
+@import "tailwindcss" source(none);
+@source "../vistas/login.php";
+
+@theme {
+  --color-chebs-green: #4E7A2B;
+  --color-chebs-greenDark: #35541D;
+  --color-chebs-greenSoft: #EAF2E2;
+  --color-chebs-cream: #FBFBF7;
+  --color-chebs-ink: #1F1F1F;
+  --radius-xl2: 1.25rem;
+  --shadow-soft: 0 10px 25px rgba(0,0,0,.12);
+}
+
+@layer base {
+  button { cursor: pointer; }
+  input::placeholder { color: #9ca3af; }
+}

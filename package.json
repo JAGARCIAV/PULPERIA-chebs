@@ -4,6 +4,7 @@
   "private": true,
 "scripts": {
   "build": "tailwindcss -i ./src/input.css -o ./dist/output.css --minify",
+  "build:login": "tailwindcss -i ./src/login.css -o ./dist/login.css --minify",
   "watch": "tailwindcss -i ./src/input.css -o ./dist/output.css --watch"
 },
 "devDependencies": {

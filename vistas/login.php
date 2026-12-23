@@ -20,28 +20,8 @@ $seg_bloqueo = ($error === 'bloqueado') ? max(0, (int)($_GET['seg'] ?? 300)) : 0
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="/PULPERIA-CHEBS/public/img/logo.png">
 
-  <!-- Tailwind CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            chebs: {
-              green: '#4E7A2B',
-              greenDark: '#35541D',
-              greenSoft: '#EAF2E2',
-              cream: '#FBFBF7',
-              pink: '#F2C7D8',
-              ink: '#1F1F1F',
-            }
-          },
-          borderRadius: { xl2: '1.25rem' },
-          boxShadow: { soft: '0 10px 25px rgba(0,0,0,.12)' }
-        }
-      }
-    }
-  </script>
+  <!-- Estilos locales (funciona sin internet) -->
+  <link rel="stylesheet" href="/PULPERIA-CHEBS/dist/login.css?v=<?= @filemtime(__DIR__ . '/../dist/login.css') ?>">
 </head>
 
 <body class="min-h-screen bg-chebs-greenSoft text-chebs-ink">
